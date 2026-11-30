@@ -121,6 +121,9 @@ export default function R2BrowserModal({
   const [picks, setPicks] = useState<R2BrowserPick[]>([]);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [search, setSearch] = useState("");
+  const [hygieneFilter, setHygieneFilter] = useState<"all" | "unused" | "duplicates" | "heavy">(
+    "all"
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -152,6 +155,7 @@ export default function R2BrowserModal({
     setPicks([]);
     setSelected(new Set());
     setSearch("");
+    setHygieneFilter("all");
     setError("");
     setNextToken(null);
     setVisibleCount(PAGE_SIZE);
@@ -302,7 +306,22 @@ export default function R2BrowserModal({
             previewUrls?: string[];
             previewKind?: "image" | "video" | "empty";
           }>;
-          objects?: Array<{ key: string; name?: string; previewUrl?: string; kind?: string }>;
+          objects?: Array<{
+            key: string;
+            name?: string;
+            previewUrl?: string;
+            kind?: string;
+            size?: number;
+            sizeLabel?: string;
+            heavy?: boolean;
+            orphan?: boolean;
+            used?: boolean;
+            pairOfLive?: boolean;
+            duplicateInFolder?: boolean;
+            duplicateGroupSize?: number;
+            etagDuplicate?: boolean;
+            etagDuplicateGroupSize?: number;
+          }>;
           nextContinuationToken?: string | null;
         };
 
@@ -331,7 +350,20 @@ export default function R2BrowserModal({
         }));
 
         const mediaPicks: R2BrowserPick[] = (data.objects ?? [])
-          .map((o) => ({ key: o.key.replace(/^\/+/, ""), vault: location.vault }))
+          .map((o) => ({
+            key: o.key.replace(/^\/+/, ""),
+            vault: location.vault,
+            size: o.size,
+            sizeLabel: o.sizeLabel,
+            heavy: o.heavy,
+            orphan: o.orphan,
+            used: o.used,
+            pairOfLive: o.pairOfLive,
+            duplicateInFolder: o.duplicateInFolder,
+            duplicateGroupSize: o.duplicateGroupSize,
+            etagDuplicate: o.etagDuplicate,
+            etagDuplicateGroupSize: o.etagDuplicateGroupSize,
+          }))
           .filter((p) => MEDIA_EXT.test(p.key));
 
         if (appending) {
@@ -476,9 +508,16 @@ export default function R2BrowserModal({
         list = filterBrowsePicks(list, qualityFilter, mediaRoot);
       }
     }
+    if (hygieneFilter === "unused") {
+      list = list.filter((p) => p.orphan === true);
+    } else if (hygieneFilter === "duplicates") {
+      list = list.filter((p) => p.duplicateInFolder === true || p.etagDuplicate === true);
+    } else if (hygieneFilter === "heavy") {
+      list = list.filter((p) => p.heavy === true);
+    }
     if (!q) return list;
     return list.filter((p) => p.key.toLowerCase().includes(q));
-  }, [picks, q, qualityFilter, nav, mediaRoot, inAllMirotech]);
+  }, [picks, q, qualityFilter, hygieneFilter, nav, mediaRoot, inAllMirotech]);
 
   function toggleSelection(pick: R2BrowserPick) {
     const id = pickId(pick);
@@ -630,6 +669,31 @@ export default function R2BrowserModal({
             placeholder={atLibraryHome ? "Filter folders…" : "Filter this folder…"}
             className="min-w-[12rem] flex-1 rounded border border-white/15 bg-black/40 px-3 py-1.5 text-sm text-white placeholder:text-white/35"
           />
+          {!atLibraryHome ? (
+            <div className="flex flex-wrap gap-1">
+              {(
+                [
+                  ["all", "All"],
+                  ["unused", "Unused"],
+                  ["duplicates", "Dupes"],
+                  ["heavy", "Heavy"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setHygieneFilter(id)}
+                  className={`rounded-full border px-2.5 py-1 text-[10px] uppercase tracking-[0.14em] ${
+                    hygieneFilter === id
+                      ? "border-white/40 bg-white/15 text-white"
+                      : "border-white/15 text-white/55 hover:border-white/30 hover:text-white"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : null}
           {!atLibraryHome && filteredPicks.length > 0 ? (
             <button
               type="button"
@@ -776,9 +840,40 @@ export default function R2BrowserModal({
                                     className="h-full w-full object-cover"
                                   />
                                 )}
-                                {pick.vault === "mirotech-site" ? (
-                                  <span className="absolute left-1 top-1 rounded bg-black/70 px-1 py-0.5 text-[9px] uppercase tracking-wide text-white/80">
-                                    CMS
+                                <div className="absolute left-1 top-1 flex max-w-[calc(100%-2.5rem)] flex-wrap gap-0.5">
+                                  {pick.vault === "mirotech-site" ? (
+                                    <span className="rounded bg-black/70 px-1 py-0.5 text-[9px] uppercase tracking-wide text-white/80">
+                                      CMS
+                                    </span>
+                                  ) : null}
+                                  {pick.pairOfLive ? (
+                                    <span className="rounded bg-sky-500/85 px-1 py-0.5 text-[9px] uppercase tracking-wide text-white">
+                                      Pair
+                                    </span>
+                                  ) : pick.orphan ? (
+                                    <span className="rounded bg-amber-500/80 px-1 py-0.5 text-[9px] uppercase tracking-wide text-black">
+                                      Unused
+                                    </span>
+                                  ) : null}
+                                  {pick.duplicateInFolder || pick.etagDuplicate ? (
+                                    <span className="rounded bg-violet-500/85 px-1 py-0.5 text-[9px] uppercase tracking-wide text-white">
+                                      Dup ×
+                                      {Math.max(
+                                        pick.duplicateGroupSize ?? 0,
+                                        pick.etagDuplicateGroupSize ?? 0,
+                                        2
+                                      )}
+                                    </span>
+                                  ) : null}
+                                  {pick.heavy ? (
+                                    <span className="rounded bg-rose-500/85 px-1 py-0.5 text-[9px] uppercase tracking-wide text-white">
+                                      Heavy
+                                    </span>
+                                  ) : null}
+                                </div>
+                                {pick.sizeLabel ? (
+                                  <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1 py-0.5 text-[9px] text-white/70">
+                                    {pick.sizeLabel}
                                   </span>
                                 ) : null}
                                 {isSelected ? (

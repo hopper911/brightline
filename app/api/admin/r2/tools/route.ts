@@ -14,18 +14,29 @@ import {
   qualityLabel,
   rootsForVault,
 } from "@/lib/admin-r2-manager";
-import { groupDuplicateKeys, isHeavyObject } from "@/lib/admin-r2-hygiene";
+import {
+  groupDuplicateByEtag,
+  groupDuplicateKeys,
+  isHeavyObject,
+  quarantineTargetKey,
+} from "@/lib/admin-r2-hygiene";
+import {
+  AUTO_QUARANTINE_CLASSES,
+  isAutoQuarantineClass,
+  type HygieneClass,
+} from "@/lib/admin-r2-hygiene-classify";
 import { rewriteMirotechCmsKeyReferencesBatch } from "@/lib/admin-r2-mirotech-cms-rewrite";
 import { collectMirotechAllMedia } from "@/lib/admin-r2-mirotech-all-media";
 import {
   buildMirotechDuplicateReport,
+  buildMirotechMediaAudit,
   buildMirotechReorgManifest,
   queryMirotechMediaAudit,
 } from "@/lib/admin-r2-mirotech-audit";
 import { collectBrightlineAllMedia } from "@/lib/admin-r2-brightline-all-media";
 import type { UnifiedMediaKindFilter } from "@/lib/admin-r2-unified-media";
 import { getClientIp, isRateLimitedAsync } from "@/lib/permissions/rate-limit";
-import { listObjectsWithMeta } from "@/lib/storage-r2";
+import { listObjectsWithMeta, moveObject, putObjectBuffer } from "@/lib/storage-r2";
 import { normalizeR2VaultId, resolveVaultForListPrefix, type R2VaultId } from "@/lib/r2-vaults";
 
 export const runtime = "nodejs";
@@ -44,6 +55,8 @@ const TOOL_OPS = [
   "mirotech-duplicate-report",
   "mirotech-reorg-manifest",
   "mirotech-cms-rewrite-batch",
+  "hygiene-classify",
+  "hygiene-quarantine",
 ] as const;
 
 export async function POST(req: Request) {
@@ -67,9 +80,17 @@ export async function POST(req: Request) {
     search?: string;
     liveInCms?: boolean;
     orphan?: boolean;
+    actionableOrphan?: boolean;
+    pairOfLive?: boolean;
+    hygieneClass?: HygieneClass | HygieneClass[];
     duplicate?: boolean;
     hasProposedMove?: boolean;
     pairs?: Array<{ from: string; to: string }>;
+    keys?: string[];
+    forceReview?: boolean;
+    acknowledgeTruncated?: boolean;
+    confirm?: string;
+    dismissed?: string[];
   };
   try {
     body = (await req.json()) as typeof body;
@@ -84,7 +105,7 @@ export async function POST(req: Request) {
       {
         ok: false,
         error:
-          "op required: orphans | pairs | summary | duplicates | heavy | videos | mirotech-all-media | brightline-all-media | mirotech-media-audit | mirotech-duplicate-report | mirotech-reorg-manifest",
+          "op required: orphans | pairs | summary | duplicates | heavy | videos | mirotech-all-media | brightline-all-media | mirotech-media-audit | mirotech-duplicate-report | mirotech-reorg-manifest | hygiene-classify | hygiene-quarantine",
       },
       { status: 400 }
     );
@@ -134,7 +155,7 @@ export async function POST(req: Request) {
       const maxKeys = Math.min(typeof body.maxKeys === "number" ? body.maxKeys : 8000, 8000);
       const kind = parseKindFilter(body.kind);
       const vaultRaw = (body.vault ?? "all").trim();
-      const vault =
+      const auditVault =
         vaultRaw === "mirotech-site" || vaultRaw === "brightline" ? vaultRaw : "all";
       const result = await queryMirotechMediaAudit({
         maxKeys,
@@ -146,13 +167,157 @@ export async function POST(req: Request) {
           search: body.search,
           liveInCms: typeof body.liveInCms === "boolean" ? body.liveInCms : undefined,
           orphan: typeof body.orphan === "boolean" ? body.orphan : undefined,
+          actionableOrphan:
+            typeof body.actionableOrphan === "boolean" ? body.actionableOrphan : undefined,
+          pairOfLive: typeof body.pairOfLive === "boolean" ? body.pairOfLive : undefined,
+          hygieneClass: body.hygieneClass,
           duplicate: typeof body.duplicate === "boolean" ? body.duplicate : undefined,
           hasProposedMove:
             typeof body.hasProposedMove === "boolean" ? body.hasProposedMove : undefined,
-          vault,
+          vault: auditVault,
         },
       });
       return NextResponse.json({ ok: true, ...result });
+    }
+
+    if (op === "hygiene-classify") {
+      const maxKeys = Math.min(typeof body.maxKeys === "number" ? body.maxKeys : 8000, 8000);
+      const kind = parseKindFilter(body.kind);
+      const audit = await buildMirotechMediaAudit({ maxKeys, kind });
+      const dismissed = new Set(
+        (body.dismissed ?? []).map((k) => k.trim().replace(/^\/+/, "")).filter(Boolean)
+      );
+      const autoSafe = audit.items.filter((i) => isAutoQuarantineClass(i.hygieneClass));
+      const review = audit.items.filter(
+        (i) => i.actionableOrphan || i.hygieneClass === "reorg_candidate"
+      );
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      const reportKey = `_trash/reports/${stamp}.json`;
+      const report = {
+        generatedAt: new Date().toISOString(),
+        truncated: audit.truncated,
+        scanned: audit.scanned,
+        counts: audit.hygieneCounts,
+        autoQuarantineKeys: autoSafe.map((i) => ({
+          key: i.key,
+          vault: i.vault,
+          class: i.hygieneClass,
+          reason: i.hygieneReason,
+        })),
+        reviewKeys: review.map((i) => ({
+          key: i.key,
+          vault: i.vault,
+          class: i.hygieneClass,
+          reason: i.hygieneReason,
+        })),
+        dismissed: [...dismissed],
+      };
+      try {
+        await putObjectBuffer({
+          key: reportKey,
+          body: Buffer.from(JSON.stringify(report, null, 2), "utf8"),
+          contentType: "application/json",
+          vault: "brightline",
+        });
+      } catch (err) {
+        console.error("HYGIENE_REPORT_WRITE_ERROR", err);
+      }
+      return NextResponse.json({
+        ok: true,
+        reportKey,
+        truncated: audit.truncated,
+        scanned: audit.scanned,
+        counts: audit.hygieneCounts,
+        actionableOrphanCount: audit.actionableOrphanCount,
+        pairOfLiveCount: audit.pairOfLiveCount,
+        autoQuarantineCount: audit.autoQuarantineCount,
+        autoQuarantineKeys: report.autoQuarantineKeys.slice(0, 500),
+        reviewKeys: report.reviewKeys.slice(0, 500),
+        autoQuarantineClasses: AUTO_QUARANTINE_CLASSES,
+      });
+    }
+
+    if (op === "hygiene-quarantine") {
+      const keys = [...new Set((body.keys ?? []).map((k) => k.trim().replace(/^\/+/, "")).filter(Boolean))];
+      if (!keys.length) {
+        return NextResponse.json({ ok: false, error: "keys required." }, { status: 400 });
+      }
+      if (keys.length > 100) {
+        return NextResponse.json({ ok: false, error: "Max 100 keys per quarantine request." }, { status: 400 });
+      }
+      if (body.confirm !== "QUARANTINE") {
+        return NextResponse.json(
+          { ok: false, error: 'confirm must be "QUARANTINE".' },
+          { status: 400 }
+        );
+      }
+      const maxKeys = Math.min(typeof body.maxKeys === "number" ? body.maxKeys : 8000, 8000);
+      const audit = await buildMirotechMediaAudit({ maxKeys, kind: "all" });
+      if (audit.truncated && !body.acknowledgeTruncated) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: "Scan truncated — pass acknowledgeTruncated: true to proceed anyway.",
+            truncated: true,
+          },
+          { status: 409 }
+        );
+      }
+      const byKey = new Map(audit.items.map((i) => [i.key, i]));
+      const referenced = await collectReferencedR2KeysCached();
+      const results: Array<{ from: string; to: string; vault: R2VaultId; error?: string }> = [];
+      for (const key of keys) {
+        const item = byKey.get(key);
+        const itemVault: R2VaultId = item?.vault ?? resolveVaultForListPrefix(key, vault);
+        try {
+          assertR2ManagerKeyAllowed(key, itemVault);
+          if (referenced.has(key)) {
+            results.push({
+              from: key,
+              to: "",
+              vault: itemVault,
+              error: "Key is referenced; refuse quarantine.",
+            });
+            continue;
+          }
+          const cls = item?.hygieneClass;
+          const allowed =
+            (cls && isAutoQuarantineClass(cls)) || body.forceReview === true;
+          if (!allowed) {
+            results.push({
+              from: key,
+              to: "",
+              vault: itemVault,
+              error: `Class ${cls ?? "unknown"} is not auto-quarantine; pass forceReview: true.`,
+            });
+            continue;
+          }
+          const to = quarantineTargetKey(key);
+          assertR2ManagerKeyAllowed(to, "brightline");
+          // Quarantine always lands in Brightline trash allowlist; for mirotech-site
+          // objects move within that vault's _trash/.
+          const destVault = itemVault;
+          const destKey =
+            destVault === "mirotech-site" ? quarantineTargetKey(key) : to;
+          assertR2ManagerKeyAllowed(destKey, destVault);
+          await moveObject(key, destKey, destVault);
+          results.push({ from: key, to: destKey, vault: destVault });
+        } catch (err) {
+          results.push({
+            from: key,
+            to: "",
+            vault: itemVault,
+            error: err instanceof Error ? err.message : "Quarantine failed",
+          });
+        }
+      }
+      const failed = results.filter((r) => r.error).length;
+      return NextResponse.json({
+        ok: failed === 0,
+        moved: results.filter((r) => !r.error).length,
+        failed,
+        results,
+      });
     }
 
     if (op === "mirotech-duplicate-report") {
@@ -261,17 +426,6 @@ export async function POST(req: Request) {
     const flat = await listFlatWithSizes(prefix, maxKeys, listVault);
 
     if (op === "orphans") {
-      if (listVault !== "brightline") {
-        return NextResponse.json({
-          ok: true,
-          prefix,
-          orphans: [],
-          scanned: flat.count,
-          truncated: flat.truncated,
-          vault: listVault,
-          note: "Orphan scan uses Brightline DB references only.",
-        });
-      }
       const referenced = await collectReferencedR2KeysCached();
       const orphans = flat.objects
         .filter((o) => !referenced.has(o.key))
@@ -288,15 +442,29 @@ export async function POST(req: Request) {
 
     if (op === "duplicates") {
       const groups = groupDuplicateKeys(flat.objects).map((g) => ({
+        kind: "stem" as const,
         stem: g.stem,
         count: g.keys.length,
         keys: g.keys,
-        items: g.keys.map((key, i) => mapListed({ key, size: g.sizes[i] ?? 0 }, listVault)),
+        items: g.keys.map((key, i) =>
+          mapListed({ key, size: g.sizes[i] ?? 0, etag: null }, listVault)
+        ),
+      }));
+      const etagGroups = groupDuplicateByEtag(flat.objects).map((g) => ({
+        kind: "etag" as const,
+        stem: g.etag,
+        etag: g.etag,
+        count: g.keys.length,
+        keys: g.keys,
+        items: g.keys.map((key, i) =>
+          mapListed({ key, size: g.sizes[i] ?? 0, etag: g.etag }, listVault)
+        ),
       }));
       return NextResponse.json({
         ok: true,
         prefix,
         duplicates: groups,
+        etagDuplicates: etagGroups,
         scanned: flat.count,
         truncated: flat.truncated,
         vault: listVault,
@@ -366,7 +534,10 @@ function parseKindFilter(raw: string | undefined): UnifiedMediaKindFilter {
   return k === "image" || k === "video" ? k : "all";
 }
 
-function mapListed(o: { key: string; size: number }, vault: R2VaultId = "brightline") {
+function mapListed(
+  o: { key: string; size: number; etag?: string | null },
+  vault: R2VaultId = "brightline"
+) {
   const quality = detectR2Quality(o.key);
   return {
     key: o.key,
@@ -376,11 +547,13 @@ function mapListed(o: { key: string; size: number }, vault: R2VaultId = "brightl
     quality,
     qualityLabel: qualityLabel(quality),
     previewUrl: previewUrlForKey(o.key, vault),
+    etag: o.etag ?? null,
+    heavy: isHeavyObject(o.key, o.size),
   };
 }
 
 async function listFlatWithSizes(prefix: string, maxTotal: number, vault: R2VaultId = "brightline") {
-  const objects: Array<{ key: string; size: number }> = [];
+  const objects: Array<{ key: string; size: number; etag: string | null }> = [];
   let token: string | undefined;
   let truncated = false;
   let bytes = 0;
@@ -393,7 +566,7 @@ async function listFlatWithSizes(prefix: string, maxTotal: number, vault: R2Vaul
       vault,
     });
     for (const o of page.objects) {
-      objects.push({ key: o.key, size: o.size });
+      objects.push({ key: o.key, size: o.size, etag: o.etag });
       bytes += o.size;
       if (objects.length >= maxTotal) {
         truncated = true;

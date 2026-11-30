@@ -14,6 +14,7 @@ export const MIROTECH_SITE_ALLOWED_PREFIXES = [
   "journal/",
   "resume/",
   "site/",
+  "_trash/",
 ] as const;
 
 /**
@@ -34,6 +35,7 @@ export const MIROTECH_SITE_ROOTS: readonly R2VaultRoot[] = [
   { id: "bg-full", label: "Backgrounds (master)", prefix: "site/backgrounds/full/" },
   { id: "bg-web", label: "Backgrounds (web)", prefix: "site/backgrounds/web/" },
   { id: "bg-posters", label: "Backgrounds (posters)", prefix: "site/backgrounds/posters/" },
+  { id: "trash", label: "Trash (quarantine)", prefix: "_trash/" },
 ] as const;
 
 export function isR2VaultId(value: unknown): value is R2VaultId {
@@ -64,6 +66,7 @@ export function inferVaultFromPrefix(prefix: string): R2VaultId | null {
     "accounting/",
     "tmp/",
     "studio-os/",
+    "_trash/",
   ];
   if (brightlineRoots.some((p) => clean.startsWith(p))) {
     return "brightline";

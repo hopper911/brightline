@@ -117,7 +117,15 @@ export type R2ListedObject = {
   key: string;
   size: number;
   lastModified: string | null;
+  /** ListObjects ETag (quotes stripped). Useful for same-bytes duplicate grouping without downloading bodies. */
+  etag: string | null;
 };
+
+function normalizeListedEtag(etag: string | undefined): string | null {
+  if (!etag) return null;
+  const clean = etag.trim().replace(/^"|"$/g, "");
+  return clean || null;
+}
 
 export async function listObjects(options: ListObjectsOptions): Promise<string[]> {
   const { prefix, maxKeys = 500, vault = "brightline" } = options;
@@ -161,6 +169,7 @@ export async function listObjectsWithMeta(
           key: obj.Key,
           size: obj.Size ?? 0,
           lastModified: obj.LastModified ? obj.LastModified.toISOString() : null,
+          etag: normalizeListedEtag(obj.ETag),
         },
       ];
     }) ?? [];
@@ -222,6 +231,7 @@ export async function listObjectsDelimited(
           key: obj.Key,
           size: obj.Size ?? 0,
           lastModified: obj.LastModified ? obj.LastModified.toISOString() : null,
+          etag: normalizeListedEtag(obj.ETag),
         },
       ];
     }) ?? [];

@@ -26,11 +26,6 @@ export async function POST(req: Request) {
   const keys = [...new Set((body.keys ?? []).map(cleanR2Key).filter(Boolean))].slice(0, 200);
   try {
     for (const key of keys) assertR2ManagerKeyAllowed(key, vault);
-    if (vault !== "brightline") {
-      const used: Record<string, boolean> = {};
-      for (const key of keys) used[key] = false;
-      return NextResponse.json({ ok: true, used, vault });
-    }
     const referenced = await collectReferencedR2KeysCached();
     const used: Record<string, boolean> = {};
     for (const key of keys) used[key] = referenced.has(key);

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { authorizeAdminRequest } from "@/lib/admin-auth";
 import {
   assertR2ManagerKeyAllowed,
+  collectReferencedR2KeysCached,
   detectR2Kind,
   detectR2Quality,
   fileNameFromKey,
@@ -16,6 +17,7 @@ import {
   sampleFolderPreviews,
   type FolderPreview,
 } from "@/lib/admin-r2-manager";
+import { annotateHygieneFields } from "@/lib/admin-r2-hygiene";
 import { normalizeR2VaultId, resolveVaultForListPrefix, type R2VaultId } from "@/lib/r2-vaults";
 import { sortMediaByLastModified } from "@/lib/admin-r2-unified-media-sort";
 import { listObjectsDelimited } from "@/lib/storage-r2";
@@ -36,36 +38,49 @@ function mergeRootPrefixes(discovered: string[], vault: R2VaultId): string[] {
 }
 
 function mapObjects(
-  objects: Array<{ key: string; size: number; lastModified: string | null }>,
+  objects: Array<{ key: string; size: number; lastModified: string | null; etag?: string | null }>,
   keySet: Set<string>,
-  vault: R2VaultId
+  vault: R2VaultId,
+  referenced: Set<string>
 ) {
-  return objects
-    .filter((o) => {
-      try {
-        assertR2ManagerKeyAllowed(o.key, vault);
-        return true;
-      } catch {
-        return false;
-      }
-    })
-    .map((o) => {
-      const quality = detectR2Quality(o.key);
-      const pair = vault === "brightline" ? pairKeyCandidate(o.key) : null;
-      return {
-        key: o.key,
-        name: fileNameFromKey(o.key),
-        size: o.size,
-        sizeLabel: formatBytes(o.size),
-        lastModified: o.lastModified,
-        quality,
-        qualityLabel: qualityLabel(quality),
-        kind: detectR2Kind(o.key),
-        previewUrl: previewUrlForKey(o.key, vault),
-        pairKey: pair,
-        pairPresent: pair ? keySet.has(pair) : false,
-      };
-    });
+  const allowed = objects.filter((o) => {
+    try {
+      assertR2ManagerKeyAllowed(o.key, vault);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  const hygiene = annotateHygieneFields(allowed, referenced);
+
+  return allowed.map((o) => {
+    const quality = detectR2Quality(o.key);
+    const pair = vault === "brightline" ? pairKeyCandidate(o.key) : null;
+    const h = hygiene.get(o.key);
+    return {
+      key: o.key,
+      name: fileNameFromKey(o.key),
+      size: o.size,
+      sizeLabel: formatBytes(o.size),
+      lastModified: o.lastModified,
+      quality,
+      qualityLabel: qualityLabel(quality),
+      kind: detectR2Kind(o.key),
+      previewUrl: previewUrlForKey(o.key, vault),
+      pairKey: pair,
+      pairPresent: pair ? keySet.has(pair) : false,
+      heavy: h?.heavy ?? false,
+      duplicateStem: h?.duplicateStem ?? "",
+      duplicateInFolder: h?.duplicateInFolder ?? false,
+      duplicateGroupSize: h?.duplicateGroupSize ?? 0,
+      etag: h?.etag ?? null,
+      etagDuplicate: h?.etagDuplicate ?? false,
+      etagDuplicateGroupSize: h?.etagDuplicateGroupSize ?? 0,
+      used: h?.used ?? false,
+      orphan: h?.orphan ?? true,
+      pairOfLive: h?.pairOfLive ?? false,
+    };
+  });
 }
 
 async function withFolderPreviews(
@@ -206,7 +221,8 @@ export async function POST(req: Request) {
     });
 
     const keySet = new Set(listed.objects.map((o) => o.key));
-    const objects = sortMediaByLastModified(mapObjects(listed.objects, keySet, vault));
+    const referenced = await collectReferencedR2KeysCached();
+    const objects = sortMediaByLastModified(mapObjects(listed.objects, keySet, vault, referenced));
     const childPrefixes = listed.prefixes
       .map((p) => normalizePrefix(p))
       .filter((p) => isValidR2FolderPrefix(p))

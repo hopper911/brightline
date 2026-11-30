@@ -21,6 +21,16 @@ export type PortfolioFolderFilter = "all" | "web_full" | "web_thumb" | "web_vide
 export type R2BrowserPick = {
   key: string;
   vault: R2VaultId;
+  size?: number;
+  sizeLabel?: string;
+  heavy?: boolean;
+  orphan?: boolean;
+  used?: boolean;
+  pairOfLive?: boolean;
+  duplicateInFolder?: boolean;
+  duplicateGroupSize?: number;
+  etagDuplicate?: boolean;
+  etagDuplicateGroupSize?: number;
 };
 
 export type R2BrowserListTarget = {

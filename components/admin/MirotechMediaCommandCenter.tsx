@@ -15,8 +15,36 @@ type AuditResponse = {
   limit?: number;
   truncated?: boolean;
   orphanCount?: number;
+  actionableOrphanCount?: number;
+  pairOfLiveCount?: number;
+  autoQuarantineCount?: number;
   duplicateGroupCount?: number;
   proposedMoveCount?: number;
+  hygieneCounts?: {
+    protected?: number;
+    pair_of_live?: number;
+    etag_extra_safe?: number;
+    tiny_corrupt_safe?: number;
+    stem_extra_review?: number;
+    true_orphan_review?: number;
+    reorg_candidate?: number;
+    actionableOrphans?: number;
+    autoQuarantine?: number;
+  };
+};
+
+type ClassifyResponse = {
+  ok?: boolean;
+  error?: string;
+  truncated?: boolean;
+  scanned?: number;
+  counts?: AuditResponse["hygieneCounts"];
+  actionableOrphanCount?: number;
+  pairOfLiveCount?: number;
+  autoQuarantineCount?: number;
+  autoQuarantineKeys?: Array<{ key: string; vault: R2VaultId; class: string; reason: string }>;
+  reviewKeys?: Array<{ key: string; vault: R2VaultId; class: string; reason: string }>;
+  reportKey?: string;
 };
 
 type UsageResponse = {
@@ -53,13 +81,25 @@ export default function MirotechMediaCommandCenter() {
   const [vaultFilter, setVaultFilter] = useState<"all" | R2VaultId>("all");
   const [liveFilter, setLiveFilter] = useState<"all" | "live" | "not">("all");
   const [orphanFilter, setOrphanFilter] = useState(false);
+  const [pairFilter, setPairFilter] = useState(false);
+  const [autoSafeFilter, setAutoSafeFilter] = useState(false);
   const [duplicateFilter, setDuplicateFilter] = useState(false);
   const [reorgFilter, setReorgFilter] = useState(false);
   const [filteredTotal, setFilteredTotal] = useState(0);
-  const [stats, setStats] = useState({ orphan: 0, duplicates: 0, reorg: 0 });
+  const [stats, setStats] = useState({
+    orphan: 0,
+    pairOfLive: 0,
+    autoSafe: 0,
+    duplicates: 0,
+    reorg: 0,
+  });
   const [truncated, setTruncated] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [status, setStatus] = useState("");
+  const [classifyBusy, setClassifyBusy] = useState(false);
+  const [lastClassify, setLastClassify] = useState<ClassifyResponse | null>(null);
+  const [ackTruncated, setAckTruncated] = useState(false);
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [usageItem, setUsageItem] = useState<MirotechMediaAuditItem | null>(null);
   const [usageRefs, setUsageRefs] = useState<MirotechCmsMediaRef[]>([]);
@@ -97,7 +137,11 @@ export default function MirotechMediaCommandCenter() {
           search: debouncedSearch || undefined,
           vault: vaultFilter,
           liveInCms: liveFilter === "live" ? true : liveFilter === "not" ? false : undefined,
-          orphan: orphanFilter ? true : undefined,
+          actionableOrphan: orphanFilter ? true : undefined,
+          pairOfLive: pairFilter ? true : undefined,
+          hygieneClass: autoSafeFilter
+            ? (["etag_extra_safe", "tiny_corrupt_safe"] as const)
+            : undefined,
           duplicate: duplicateFilter ? true : undefined,
           hasProposedMove: reorgFilter ? true : undefined,
         }),
@@ -108,7 +152,9 @@ export default function MirotechMediaCommandCenter() {
       setFilteredTotal(data.filteredTotal ?? 0);
       setTruncated(Boolean(data.truncated));
       setStats({
-        orphan: data.orphanCount ?? 0,
+        orphan: data.actionableOrphanCount ?? data.orphanCount ?? 0,
+        pairOfLive: data.pairOfLiveCount ?? data.hygieneCounts?.pair_of_live ?? 0,
+        autoSafe: data.autoQuarantineCount ?? data.hygieneCounts?.autoQuarantine ?? 0,
         duplicates: data.duplicateGroupCount ?? 0,
         reorg: data.proposedMoveCount ?? 0,
       });
@@ -123,6 +169,8 @@ export default function MirotechMediaCommandCenter() {
     vaultFilter,
     liveFilter,
     orphanFilter,
+    pairFilter,
+    autoSafeFilter,
     duplicateFilter,
     reorgFilter,
     debouncedSearch,
@@ -323,6 +371,106 @@ export default function MirotechMediaCommandCenter() {
     setMergeCanonical(item.key);
   }
 
+  async function runClassify() {
+    setClassifyBusy(true);
+    setStatus("");
+    try {
+      const res = await fetch("/api/admin/r2/tools", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          op: "hygiene-classify",
+          maxKeys: 8000,
+          dismissed: [...dismissed],
+        }),
+      });
+      const data = (await res.json()) as ClassifyResponse;
+      if (!res.ok || !data.ok) throw new Error(data.error ?? "Classify failed");
+      setLastClassify(data);
+      setTruncated(Boolean(data.truncated));
+      setStats((prev) => ({
+        ...prev,
+        orphan: data.actionableOrphanCount ?? prev.orphan,
+        pairOfLive: data.pairOfLiveCount ?? prev.pairOfLive,
+        autoSafe: data.autoQuarantineCount ?? prev.autoSafe,
+      }));
+      setStatus(
+        `Classified ${data.scanned ?? 0} keys · ${data.autoQuarantineCount ?? 0} auto-safe · ${data.actionableOrphanCount ?? 0} review orphans${data.truncated ? " (truncated)" : ""}.`
+      );
+      void loadAudit();
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : "Classify failed");
+    } finally {
+      setClassifyBusy(false);
+    }
+  }
+
+  async function quarantineKeys(
+    keys: Array<{ key: string; vault: R2VaultId }>,
+    forceReview: boolean
+  ) {
+    if (!keys.length) return;
+    if (truncated && !ackTruncated) {
+      const ok = window.confirm(
+        "Scan is truncated — quarantine may miss context. Continue and acknowledge?"
+      );
+      if (!ok) return;
+      setAckTruncated(true);
+    }
+    if (
+      !window.confirm(
+        `Quarantine ${keys.length} object(s) to _trash/? (No hard delete — purge later from R2 hub.)`
+      )
+    ) {
+      return;
+    }
+    setStatus("");
+    try {
+      const res = await fetch("/api/admin/r2/tools", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          op: "hygiene-quarantine",
+          keys: keys.map((k) => k.key),
+          forceReview,
+          acknowledgeTruncated: truncated || ackTruncated,
+          confirm: "QUARANTINE",
+          maxKeys: 8000,
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        moved?: number;
+        failed?: number;
+      };
+      if (!res.ok || data.ok === false) throw new Error(data.error ?? "Quarantine failed");
+      setStatus(`Quarantined ${data.moved ?? 0}${data.failed ? `, ${data.failed} failed` : ""}.`);
+      setSelected(new Set());
+      void loadAudit();
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : "Quarantine failed");
+    }
+  }
+
+  async function autoQuarantineSafe() {
+    const keys =
+      lastClassify?.autoQuarantineKeys?.map((k) => ({ key: k.key, vault: k.vault })) ??
+      items
+        .filter(
+          (i) =>
+            i.hygieneClass === "etag_extra_safe" || i.hygieneClass === "tiny_corrupt_safe"
+        )
+        .map((i) => ({ key: i.key, vault: i.vault }));
+    if (!keys.length) {
+      setStatus("No auto-safe candidates — run Classify first.");
+      return;
+    }
+    await quarantineKeys(keys, false);
+  }
+
   async function runMerge() {
     if (!mergeGroup || !mergeCanonical) return;
     const extras = mergeGroup.filter((i) => i.key !== mergeCanonical);
@@ -341,15 +489,13 @@ export default function MirotechMediaCommandCenter() {
         });
         const data = (await res.json()) as { ok?: boolean; error?: string };
         if (!res.ok) throw new Error(data.error ?? "Rewrite failed");
-        await fetch("/api/admin/r2/delete", {
-          method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ keys: [extra.key], vault: extra.vault, force: true }),
-        });
       }
+      await quarantineKeys(
+        extras.map((e) => ({ key: e.key, vault: e.vault })),
+        true
+      );
       setMergeGroup(null);
-      setStatus("Duplicate merge complete.");
+      setStatus("Duplicate merge complete — extras quarantined (not hard-deleted).");
       void loadAudit();
     } catch (e) {
       setStatus(e instanceof Error ? e.message : "Merge failed");
@@ -362,13 +508,15 @@ export default function MirotechMediaCommandCenter() {
         <p className="text-xs uppercase tracking-[0.35em] text-white/50">Mirotech</p>
         <h1 className="mt-2 font-display text-2xl text-white sm:text-3xl">Media command center</h1>
         <p className="mt-1 text-sm text-white/70">
-          Unified view across Mirotech CMS bucket and Brightline portfolio / T9 paths. Search,
-          filter orphans and duplicates, and run safe reorg batches.
+          Unified view across Mirotech CMS bucket and Brightline portfolio / T9 paths. Classify for
+          safe quarantine — never auto hard-deletes. Reorg stays review-gated.
         </p>
         <div className="mt-3 flex flex-wrap gap-2 text-[0.65rem] uppercase tracking-wider text-white/45">
           <span>{filteredTotal} shown</span>
           {truncated ? <span className="text-amber-200/80">Scan truncated</span> : null}
-          <span>{stats.orphan} orphans</span>
+          <span>{stats.orphan} review orphans</span>
+          <span>{stats.pairOfLive} pair-of-live</span>
+          <span>{stats.autoSafe} auto-safe</span>
           <span>{stats.duplicates} duplicate groups</span>
           <span>{stats.reorg} reorg candidates</span>
         </div>
@@ -402,6 +550,27 @@ export default function MirotechMediaCommandCenter() {
           >
             Upload
           </Link>
+          <button
+            type="button"
+            disabled={classifyBusy}
+            className="rounded-lg border border-white/20 px-3 py-2 text-sm text-white/80 hover:border-white/40 disabled:opacity-50"
+            onClick={() => void runClassify()}
+          >
+            {classifyBusy ? "…" : "Run classify"}
+          </button>
+          <button
+            type="button"
+            disabled={classifyBusy}
+            className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-100 hover:bg-amber-500/20 disabled:opacity-50"
+            onClick={() => void autoQuarantineSafe()}
+            title={
+              truncated && !ackTruncated
+                ? "Truncated scan — you will be asked to acknowledge"
+                : "Quarantine etag extras + tiny corrupt only"
+            }
+          >
+            Auto-quarantine safe
+          </button>
           <button
             type="button"
             disabled={manifestLoading}
@@ -452,7 +621,25 @@ export default function MirotechMediaCommandCenter() {
               orphanFilter ? "bg-amber-500/20 text-amber-100" : "text-white/60 hover:bg-white/10"
             }`}
           >
-            Orphans
+            Review orphans
+          </button>
+          <button
+            type="button"
+            onClick={() => setPairFilter((v) => !v)}
+            className={`rounded-md px-3 py-1.5 text-sm ${
+              pairFilter ? "bg-sky-500/20 text-sky-100" : "text-white/60 hover:bg-white/10"
+            }`}
+          >
+            Pair-of-live
+          </button>
+          <button
+            type="button"
+            onClick={() => setAutoSafeFilter((v) => !v)}
+            className={`rounded-md px-3 py-1.5 text-sm ${
+              autoSafeFilter ? "bg-rose-500/20 text-rose-100" : "text-white/60 hover:bg-white/10"
+            }`}
+          >
+            Auto-safe
           </button>
           <button
             type="button"
@@ -501,6 +688,35 @@ export default function MirotechMediaCommandCenter() {
               }
             >
               Move
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost text-xs text-amber-100"
+              disabled={selectedItems.length === 0}
+              onClick={() =>
+                void quarantineKeys(
+                  selectedItems.map((i) => ({ key: i.key, vault: i.vault })),
+                  true
+                )
+              }
+            >
+              Quarantine selected
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost text-xs text-white/60"
+              disabled={selectedItems.length === 0}
+              onClick={() => {
+                setDismissed((prev) => {
+                  const next = new Set(prev);
+                  for (const i of selectedItems) next.add(i.key);
+                  return next;
+                });
+                setStatus(`Dismissed ${selectedItems.length} key(s) from next classify.`);
+                setSelected(new Set());
+              }}
+            >
+              Dismiss
             </button>
             <button
               type="button"
@@ -565,15 +781,27 @@ export default function MirotechMediaCommandCenter() {
                   >
                     {isSelected ? "✓" : ""}
                   </button>
-                  {item.liveInCms ? (
-                    <span className="absolute right-2 top-2 z-10 rounded-full bg-emerald-500/25 px-2 py-0.5 text-[0.55rem] uppercase text-emerald-100">
-                      CMS {item.cmsRefs.length > 1 ? `×${item.cmsRefs.length}` : ""}
-                    </span>
-                  ) : item.orphan ? (
-                    <span className="absolute right-2 top-2 z-10 rounded-full bg-amber-500/20 px-2 py-0.5 text-[0.55rem] uppercase text-amber-100">
-                      Orphan
-                    </span>
-                  ) : null}
+                  <div className="absolute right-2 top-2 z-10 flex max-w-[70%] flex-col items-end gap-0.5">
+                    {item.liveInCms ? (
+                      <span className="rounded-full bg-emerald-500/25 px-2 py-0.5 text-[0.55rem] uppercase text-emerald-100">
+                        CMS {item.cmsRefs.length > 1 ? `×${item.cmsRefs.length}` : ""}
+                      </span>
+                    ) : null}
+                    {item.pairOfLive || item.hygieneClass === "pair_of_live" ? (
+                      <span className="rounded-full bg-sky-500/25 px-2 py-0.5 text-[0.55rem] uppercase text-sky-100">
+                        Pair
+                      </span>
+                    ) : item.hygieneClass === "etag_extra_safe" ||
+                      item.hygieneClass === "tiny_corrupt_safe" ? (
+                      <span className="rounded-full bg-rose-500/30 px-2 py-0.5 text-[0.55rem] uppercase text-rose-100">
+                        Auto-safe
+                      </span>
+                    ) : item.actionableOrphan || item.orphan ? (
+                      <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[0.55rem] uppercase text-amber-100">
+                        Orphan
+                      </span>
+                    ) : null}
+                  </div>
                   {item.duplicateGroupSize >= 2 ? (
                     <span className="absolute bottom-2 left-2 z-10 rounded-full bg-violet-500/25 px-2 py-0.5 text-[0.55rem] text-violet-100">
                       Dup ×{item.duplicateGroupSize}

@@ -40,6 +40,7 @@ export const R2_MANAGER_ROOTS: readonly R2VaultRoot[] = [
   { id: "journal", label: "Journal", prefix: "journal/" },
   { id: "accounting", label: "Accounting", prefix: "accounting/" },
   { id: "tmp", label: "Temp uploads", prefix: "tmp/" },
+  { id: "trash", label: "Trash (quarantine)", prefix: "_trash/" },
 ] as const;
 
 /** Reject malformed folder prefixes from list UI (e.g. undefined/ from bad uploads). */
@@ -48,7 +49,8 @@ export function isValidR2FolderPrefix(prefix: string): boolean {
   if (!clean) return true;
   const segment = clean.split("/").pop() ?? "";
   if (!segment || segment === "undefined" || segment === "null") return false;
-  return /^[a-z0-9][a-z0-9._-]*$/i.test(segment);
+  // Allow leading underscore (e.g. _trash quarantine folders)
+  return /^[a-z0-9_][a-z0-9._-]*$/i.test(segment);
 }
 
 /** Allowed prefixes for list/upload/delete/move (Brightline vault security boundary). */

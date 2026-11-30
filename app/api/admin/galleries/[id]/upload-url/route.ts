@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { authorizeAdminRequest } from "@/lib/admin-auth";
-import { normalizeUploadContentType } from "@/lib/upload-mime";
+import { isAllowedImageUpload } from "@/lib/upload-mime";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,13 +31,13 @@ export async function POST(
       );
     }
 
-    const contentType = normalizeUploadContentType(body.contentType || "image/jpeg");
+    const contentType = isAllowedImageUpload(body.contentType || "image/jpeg");
     if (!contentType) {
       return NextResponse.json(
         {
           ok: false,
           error:
-            "Unsupported content type. Upload images, video, audio, PDF, or fonts only (not HTML/SVG).",
+            "Unsupported content type. Gallery stills must be images only (JPEG, PNG, WebP, GIF, AVIF, HEIC) — not HTML/SVG/video.",
         },
         { status: 400 }
       );

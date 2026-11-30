@@ -127,7 +127,9 @@ export default function GalleryDetail({ initialGallery }: { initialGallery: Gall
   const [copyMsg, setCopyMsg] = useState<string | null>(null);
   const [tab, setTab] = useState<GalleryTab>("overview");
   const [uploadBusy, setUploadBusy] = useState(false);
+  const [uploadDragOver, setUploadDragOver] = useState(false);
   const [finalizeBusyId, setFinalizeBusyId] = useState<string | null>(null);
+  const [deleteBusyId, setDeleteBusyId] = useState<string | null>(null);
   const [videoBusy, setVideoBusy] = useState(false);
   const [activityLoading, setActivityLoading] = useState(false);
   const [activityLogs, setActivityLogs] = useState<
@@ -448,55 +450,153 @@ export default function GalleryDetail({ initialGallery }: { initialGallery: Gall
     });
   }
 
-  async function uploadGalleryImages(files: FileList | null) {
+  async function uploadGalleryImageSameOrigin(file: File) {
+    const SINGLE_MAX = 3.5 * 1024 * 1024;
+    const base = `/api/admin/galleries/${gallery.id}/upload`;
+
+    const applyGallery = (next?: GalleryPayload) => {
+      if (!next) return;
+      setGallery({ ...next, videos: next.videos ?? [] });
+    };
+
+    if (file.size <= SINGLE_MAX) {
+      const form = new FormData();
+      form.set("file", file);
+      const res = await fetch(base, {
+        method: "POST",
+        credentials: "include",
+        body: form,
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        code?: string;
+        gallery?: GalleryPayload;
+      };
+      if (res.ok && data.ok) {
+        applyGallery(data.gallery);
+        return;
+      }
+      if (data.code !== "too_large") {
+        throw new Error(data.error ?? `Upload failed (${res.status}).`);
+      }
+      // Rare: server rejected as too large — continue with chunked path.
+    }
+
+    const contentType =
+      file.type ||
+      (/\.png$/i.test(file.name)
+        ? "image/png"
+        : /\.webp$/i.test(file.name)
+          ? "image/webp"
+          : "image/jpeg");
+
+    const initRes = await fetch(`${base}/multipart/init`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        fileName: file.name,
+        contentType,
+        bytes: file.size,
+      }),
+    });
+    const init = (await initRes.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+      stagingPrefix?: string;
+      finalKey?: string;
+      contentType?: string;
+      fileName?: string;
+      partSize?: number;
+    };
+    if (!initRes.ok || !init.ok || !init.stagingPrefix || !init.finalKey) {
+      throw new Error(init.error ?? "Could not start chunked upload.");
+    }
+
+    const partSize = init.partSize && init.partSize > 0 ? init.partSize : 3 * 1024 * 1024;
+    const totalParts = Math.max(1, Math.ceil(file.size / partSize));
+
+    try {
+      for (let i = 0; i < totalParts; i++) {
+        const blob = file.slice(i * partSize, Math.min(file.size, (i + 1) * partSize));
+        const form = new FormData();
+        form.set("stagingPrefix", init.stagingPrefix);
+        form.set("partNumber", String(i + 1));
+        form.set("chunk", blob, `part-${i + 1}`);
+        const partRes = await fetch(`${base}/multipart/part`, {
+          method: "POST",
+          credentials: "include",
+          body: form,
+        });
+        const partData = (await partRes.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+        if (!partRes.ok || !partData.ok) {
+          throw new Error(partData.error ?? `Chunk ${i + 1} failed.`);
+        }
+      }
+
+      const doneRes = await fetch(`${base}/multipart/complete`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          stagingPrefix: init.stagingPrefix,
+          finalKey: init.finalKey,
+          contentType: init.contentType || contentType,
+          fileName: init.fileName || file.name,
+          totalParts,
+        }),
+      });
+      const done = (await doneRes.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        gallery?: GalleryPayload;
+      };
+      if (!doneRes.ok || !done.ok) {
+        throw new Error(done.error ?? "Could not assemble upload.");
+      }
+      applyGallery(done.gallery);
+    } catch (err) {
+      await fetch(`${base}/multipart/complete`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          stagingPrefix: init.stagingPrefix,
+          totalParts,
+          abort: true,
+        }),
+      }).catch(() => undefined);
+      throw err;
+    }
+  }
+
+  async function uploadGalleryImages(files: FileList | File[] | null) {
     if (!files?.length) return;
+    const list = Array.from(files).filter((file) => {
+      const type = (file.type || "").toLowerCase();
+      if (type.startsWith("image/") && type !== "image/svg+xml") return true;
+      // External drives sometimes omit MIME; allow common photo extensions.
+      return /\.(jpe?g|png|webp|gif|avif|heic|heif)$/i.test(file.name);
+    });
+    if (!list.length) {
+      setError("Drop image files only (JPEG, PNG, WebP, GIF, AVIF, HEIC).");
+      return;
+    }
     setUploadBusy(true);
     setError(null);
     try {
-      for (const file of Array.from(files)) {
-        const up = await fetch(`/api/admin/galleries/${gallery.id}/upload-url`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({
-            filename: file.name,
-            contentType: file.type || "image/jpeg",
-          }),
-        });
-        const payload = (await up.json()) as {
-          ok?: boolean;
-          image?: { id: string };
-          upload?: { url: string; headers?: Record<string, string> };
-          error?: string;
-        };
-        if (!up.ok || !payload.ok || !payload.upload?.url || !payload.image?.id) {
-          throw new Error(payload.error ?? "Upload URL failed");
-        }
-        const put = await fetch(payload.upload.url, {
-          method: "PUT",
-          body: file,
-          headers: {
-            "Content-Type": file.type || "image/jpeg",
-            ...(payload.upload.headers ?? {}),
-          },
-        });
-        if (!put.ok) throw new Error("Upload to storage failed");
-
-        const fin = await fetch(`/api/admin/galleries/${gallery.id}/images/finalize`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({ imageId: payload.image.id }),
-        });
-        const finData = (await fin.json()) as { ok?: boolean; error?: string; gallery?: GalleryPayload };
-        if (!fin.ok || !finData.ok) {
-          throw new Error(finData.error ?? "Finalize / low-res generation failed");
-        }
-        if (finData.gallery) setGallery(finData.gallery);
+      for (const file of list) {
+        await uploadGalleryImageSameOrigin(file);
       }
       await refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Image upload failed");
+      const msg = e instanceof Error ? e.message : "Image upload failed";
+      setError(
+        msg === "Failed to fetch"
+          ? "Upload failed (network). Retry — gallery uploads now go through the site, not direct R2."
+          : msg
+      );
     } finally {
       setUploadBusy(false);
     }
@@ -520,6 +620,66 @@ export default function GalleryDetail({ initialGallery }: { initialGallery: Gall
       setError(e instanceof Error ? e.message : "Finalize failed");
     } finally {
       setFinalizeBusyId(null);
+    }
+  }
+
+  async function deleteImage(imageId: string) {
+    const row = gallery.images.find((img) => img.id === imageId);
+    const label = row?.filename || row?.storageKey?.split("/").pop() || "this image";
+    if (!confirm(`Delete ${label} from this gallery? This cannot be undone.`)) return;
+    setDeleteBusyId(imageId);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/galleries/${gallery.id}/images`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ imageId }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string; gallery?: GalleryPayload };
+      if (!res.ok || !data.ok) throw new Error(data.error ?? "Delete failed");
+      if (data.gallery) {
+        setGallery({
+          ...data.gallery,
+          videos: data.gallery.videos ?? [],
+        });
+      } else {
+        await refresh();
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Delete failed");
+    } finally {
+      setDeleteBusyId(null);
+    }
+  }
+
+  async function deleteVideo(videoId: string) {
+    const row = gallery.videos.find((v) => v.id === videoId);
+    const label = row?.title || row?.filename || "this video";
+    if (!confirm(`Delete ${label} from this gallery? This cannot be undone.`)) return;
+    setDeleteBusyId(videoId);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/galleries/${gallery.id}/videos`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ videoId }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string; gallery?: GalleryPayload };
+      if (!res.ok || !data.ok) throw new Error(data.error ?? "Delete failed");
+      if (data.gallery) {
+        setGallery({
+          ...data.gallery,
+          videos: data.gallery.videos ?? [],
+        });
+      } else {
+        await refresh();
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Delete failed");
+    } finally {
+      setDeleteBusyId(null);
     }
   }
 
@@ -1120,20 +1280,62 @@ export default function GalleryDetail({ initialGallery }: { initialGallery: Gall
           <div className="rounded-2xl border border-white/10 bg-white/5 p-6">
             <p className="text-xs uppercase tracking-[0.25em] text-white/50">Uploads · originals</p>
             <p className="mt-2 text-sm text-white/55">
-              Add high-resolution stills. Each upload is pushed to private storage, then finalized to
-              build a web-ready JPEG for previews and client “low-res” downloads.
+              Add high-resolution stills from this Mac or an external drive (select or drag). Each
+              file goes to private storage, then auto-converts to a web-ready JPEG (max 2200px) for
+              previews and client low-res downloads. Full-res stays available when download is
+              allowed.
             </p>
-            <label className="mt-4 block text-sm text-white/70">
-              <span className="sr-only">Upload images</span>
-              <input
-                type="file"
-                accept="image/*"
-                multiple
-                disabled={uploadBusy}
-                className="block w-full text-sm text-white/80 file:mr-4 file:rounded-xl file:border file:border-white/20 file:bg-white/10 file:px-4 file:py-2 file:text-white"
-                onChange={(e) => void uploadGalleryImages(e.target.files)}
-              />
-            </label>
+            <div
+              className={`mt-4 rounded-2xl border border-dashed px-4 py-8 text-center transition ${
+                uploadDragOver
+                  ? "border-amber-300/60 bg-amber-500/10"
+                  : "border-white/20 bg-black/20"
+              } ${uploadBusy ? "pointer-events-none opacity-60" : ""}`}
+              onDragEnter={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setUploadDragOver(true);
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setUploadDragOver(true);
+              }}
+              onDragLeave={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setUploadDragOver(false);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setUploadDragOver(false);
+                void uploadGalleryImages(e.dataTransfer.files);
+              }}
+            >
+              <p className="text-sm text-white/80">
+                {uploadDragOver
+                  ? "Drop images to upload and finalize…"
+                  : "Drag & drop images here, or choose files"}
+              </p>
+              <p className="mt-1 text-xs text-white/45">
+                External hard drives work via the file picker or drag from Finder.
+              </p>
+              <label className="mt-4 inline-flex cursor-pointer text-sm text-white/70">
+                <span className="sr-only">Upload images</span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif,image/avif,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.gif,.avif,.heic,.heif"
+                  multiple
+                  disabled={uploadBusy}
+                  className="block w-full max-w-md text-sm text-white/80 file:mr-4 file:rounded-xl file:border file:border-white/20 file:bg-white/10 file:px-4 file:py-2 file:text-white"
+                  onChange={(e) => {
+                    void uploadGalleryImages(e.target.files);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            </div>
             {uploadBusy ? (
               <p className="mt-2 text-xs text-amber-200/90">Uploading and generating derivatives…</p>
             ) : null}
@@ -1229,6 +1431,14 @@ export default function GalleryDetail({ initialGallery }: { initialGallery: Gall
                       >
                         Set hero
                       </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost text-sm text-red-200/90 hover:text-red-100"
+                        disabled={deleteBusyId === img.id || finalizeBusyId === img.id}
+                        onClick={() => void deleteImage(img.id)}
+                      >
+                        {deleteBusyId === img.id ? "Deleting…" : "Delete"}
+                      </button>
                     </div>
                   </li>
                 ))}
@@ -1318,6 +1528,16 @@ export default function GalleryDetail({ initialGallery }: { initialGallery: Gall
                       }}
                     />
                   </label>
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      className="btn btn-ghost text-sm text-red-200/90 hover:text-red-100"
+                      disabled={deleteBusyId === v.id || videoBusy}
+                      onClick={() => void deleteVideo(v.id)}
+                    >
+                      {deleteBusyId === v.id ? "Deleting…" : "Delete video"}
+                    </button>
+                  </div>
                 </li>
               ))}
             </ul>

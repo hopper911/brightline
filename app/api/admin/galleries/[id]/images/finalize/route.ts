@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { authorizeAdminRequest } from "@/lib/admin-auth";
+import { prisma } from "@/lib/prisma";
 import { generateLowResForGalleryImage } from "@/lib/gallery-delivery-assets";
 import { getAdminGalleryDetail } from "@/lib/admin-gallery-detail";
 
@@ -22,11 +23,16 @@ export async function POST(
     return NextResponse.json({ ok: false, error: "imageId is required." }, { status: 400 });
   }
 
+  const owned = await prisma.galleryImage.findFirst({
+    where: { id: imageId, galleryId: id },
+    select: { id: true },
+  });
+  if (!owned) {
+    return NextResponse.json({ ok: false, error: "Image does not belong to gallery." }, { status: 400 });
+  }
+
   try {
     const image = await generateLowResForGalleryImage(imageId);
-    if (image.galleryId !== id) {
-      return NextResponse.json({ ok: false, error: "Image does not belong to gallery." }, { status: 400 });
-    }
     const gallery = await getAdminGalleryDetail(id);
     return NextResponse.json({ ok: true, image, gallery });
   } catch (err) {

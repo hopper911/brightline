@@ -12,6 +12,7 @@ describe("media key access policy", () => {
     expect(isPublicMediaKey("portfolio/arc/web_full/foo.webp")).toBe(true);
     expect(isPublicMediaKey("mirotech/cor/web_video/cor-260826-01.mp4")).toBe(true);
     expect(isAllowedPublicMediaKey("site/blocks/hero.webp")).toBe(true);
+    expect(isPublicMediaKey("journal/import/waldo-ux-ui-case-study/01.webp")).toBe(true);
   });
 
   it("treats client galleries as private", () => {

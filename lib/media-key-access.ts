@@ -3,7 +3,7 @@
  * Keep in sync with `/api/media/public` and admin preview signing.
  */
 
-/** Anonymous `/api/media/public` — portfolio, site CMS, legacy Lightroom sections only. */
+/** Anonymous `/api/media/public` — portfolio, site CMS, journal, legacy Lightroom sections. */
 export const PUBLIC_MEDIA_PREFIXES = [
   "portfolio/",
   "mirotech/",
@@ -11,6 +11,7 @@ export const PUBLIC_MEDIA_PREFIXES = [
   "work/",
   "studio/",
   "site/",
+  "journal/",
   "acd/",
   "rea/",
   "cul/",
@@ -24,7 +25,6 @@ export const PRIVATE_MEDIA_PREFIXES = ["client-galleries/", "delivery/", "accoun
 
 /** Additional prefixes admins may sign via upload/storage helpers. */
 export const ADMIN_SIGNABLE_EXTRA_PREFIXES = [
-  "journal/",
   "tmp/",
   "studio-os/",
   /** Quarantine / soft cleanup — never public. */

@@ -9,10 +9,15 @@
  */
 import { randomUUID } from "node:crypto";
 
+import fs from "node:fs";
+import path from "node:path";
+
 import "./load-cli-env";
 import { blankBlogPost, getBlogPosts, saveBlogPosts, type BlogGalleryImage, type BlogPost } from "@/lib/blog-posts";
 import { normalizeImportedBlogBody } from "@/lib/blog-imported";
+import { encodePortfolioWebpPair } from "@/lib/image-port/encode-webp";
 import { getPublicR2Url } from "@/lib/r2";
+import { getR2VaultCredentials } from "@/lib/r2-vaults";
 import { putObjectBuffer } from "@/lib/storage-r2";
 
 type SourcePage = {
@@ -85,6 +90,12 @@ const SOURCES: SourcePage[] = [
 const DRY_RUN = process.env.DRY_RUN === "1";
 const FORCE = process.env.FORCE === "1";
 const TEXT_ONLY = process.env.TEXT_ONLY === "1";
+/** Prefer failing over Adobe hotlinks — journal media must live on R2. */
+const HOTLINK_FALLBACK = process.env.HOTLINK_FALLBACK === "1";
+/** Optional: load/save SiteSetting posts from JSON when local DB is unreachable. */
+const EXISTING_JSON = process.env.EXISTING_JSON?.trim() || "";
+const OUT_JSON = process.env.OUT_JSON?.trim() || "";
+const SKIP_DB_SAVE = process.env.SKIP_DB_SAVE === "1" || Boolean(OUT_JSON);
 const imageCache = new Map<string, string>();
 
 function decodeHtml(value: string) {
@@ -208,21 +219,14 @@ function normalizePortfolioImageUrl(raw: string) {
   if (url.includes("data:image")) return "";
   if (/_carw_|_car_4x3/i.test(url)) return "";
 
+  // Keep the exact CDN URL (including size-specific `h=` hash). Rewriting
+  // `_rw_600` → `_rw_1920` while reusing the same hash causes Adobe 403s.
   const [pathPart, queryPart] = url.split("?");
   const hash = queryPart?.match(/(?:^|&)h=([^&]+)/)?.[1];
   const suffix = hash ? `?h=${hash}` : "";
-
   const withoutQuery = pathPart ?? url;
-  const rwMatch = url.match(/(https:\/\/cdn\.myportfolio\.com\/[^"'\s]+_rw_1920\.(?:jpg|jpeg|png|webp))/i);
-  if (rwMatch?.[1]) return `${rwMatch[1]}${suffix}`;
-
-  if (/_rw_\d+\.(jpg|jpeg|png|webp)$/i.test(withoutQuery)) {
-    const upgraded = withoutQuery.replace(/_rw_\d+\.(jpg|jpeg|png|webp)$/i, "_rw_1920.$1");
-    return `${upgraded}${suffix}`;
-  }
-
-  if (/\.(jpg|jpeg|png|webp)$/i.test(withoutQuery)) return `${withoutQuery}${suffix}`;
-  return "";
+  if (!/\.(jpg|jpeg|png|webp)$/i.test(withoutQuery)) return "";
+  return `${withoutQuery}${suffix}`;
 }
 
 function imageBaseKey(url: string) {
@@ -280,50 +284,102 @@ function excerptFromBody(body: string, title: string) {
   return `${source.slice(0, 157).trim()}…`;
 }
 
-function extensionFromUrl(url: string) {
-  const path = (url.split("?")[0] ?? url).toLowerCase();
-  if (path.endsWith(".png")) return "png";
-  if (path.endsWith(".webp")) return "webp";
-  if (path.endsWith(".jpeg")) return "jpeg";
-  return "jpg";
+function absolutePublicMediaUrl(key: string): string {
+  const clean = key.replace(/^\/+/, "");
+  try {
+    const { publicUrl } = getR2VaultCredentials("brightline");
+    const base = (
+      process.env.NEXT_PUBLIC_R2_PUBLIC_URL ||
+      process.env.R2_PUBLIC_URL ||
+      publicUrl ||
+      ""
+    ).replace(/\/$/, "");
+    if (base) return `${base}/${clean}`;
+  } catch {
+    // fall through
+  }
+  return getPublicR2Url(clean);
 }
 
-function contentTypeFromExt(ext: string) {
-  if (ext === "png") return "image/png";
-  if (ext === "webp") return "image/webp";
-  if (ext === "jpeg") return "image/jpeg";
-  return "image/jpeg";
+function portfolioDownloadCandidates(sourceUrl: string): string[] {
+  // Prefer the exact scraped URL first; only fall back to the unhashed path.
+  const [pathPart] = sourceUrl.split("?");
+  const out = [sourceUrl];
+  if (pathPart && pathPart !== sourceUrl) out.push(pathPart);
+  return out;
 }
 
-async function downloadImage(sourceUrl: string) {
-  const res = await fetch(sourceUrl, {
+async function fetchImageOnce(url: string, referer: string) {
+  const res = await fetch(url, {
     headers: {
-      "User-Agent": "Mozilla/5.0 (compatible; BRIGHTLINE-Journal-Import/1.0)",
-      Referer: "https://kiri1.myportfolio.com/",
-      Accept: "image/*,*/*;q=0.8",
+      "User-Agent":
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      Referer: referer,
+      Accept: "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+      "Accept-Language": "en-US,en;q=0.9",
+      "Cache-Control": "no-cache",
     },
   });
-  if (!res.ok) throw new Error(`Failed to download ${sourceUrl} (${res.status})`);
+  if (!res.ok) {
+    const err = new Error(`Failed to download ${url} (${res.status})`);
+    (err as Error & { status?: number }).status = res.status;
+    throw err;
+  }
   return Buffer.from(await res.arrayBuffer());
 }
 
-async function uploadImage(sourceUrl: string, key: string) {
+async function downloadImage(sourceUrl: string, referer: string) {
+  const candidates = portfolioDownloadCandidates(sourceUrl);
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    for (const url of candidates) {
+      try {
+        return await fetchImageOnce(url, referer);
+      } catch (err) {
+        lastError = err;
+        const status = (err as Error & { status?: number }).status;
+        if (status === 403 || status === 429) {
+          await new Promise((resolve) => setTimeout(resolve, 400 + attempt * 600));
+        }
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)));
+  }
+  throw lastError instanceof Error ? lastError : new Error(`Failed to download ${sourceUrl}`);
+}
+
+/**
+ * Encode to Brightline web standards (WebP full ≤2400 + thumb ≤800) and store under
+ * journal/import/{slug}/NN.webp (+ NN-thumb.webp). Returns the public media ref for the full image.
+ */
+async function uploadImage(
+  sourceUrl: string,
+  fullKey: string,
+  thumbKey: string,
+  referer: string
+) {
   if (imageCache.has(sourceUrl)) return imageCache.get(sourceUrl)!;
   if (DRY_RUN) {
-    const dry = getPublicR2Url(key);
+    const dry = absolutePublicMediaUrl(fullKey);
     imageCache.set(sourceUrl, dry);
     return dry;
   }
 
-  const buf = await downloadImage(sourceUrl);
-  const ext = extensionFromUrl(sourceUrl);
+  const buf = await downloadImage(sourceUrl, referer);
+  const encoded = await encodePortfolioWebpPair(buf);
   await putObjectBuffer({
-    key,
-    body: buf,
-    contentType: contentTypeFromExt(ext),
+    key: fullKey,
+    body: encoded.full,
+    contentType: "image/webp",
     access: "public-read",
   });
-  const publicUrl = getPublicR2Url(key);
+  await putObjectBuffer({
+    key: thumbKey,
+    body: encoded.thumb,
+    contentType: "image/webp",
+    access: "public-read",
+  });
+  const publicUrl = absolutePublicMediaUrl(fullKey);
   imageCache.set(sourceUrl, publicUrl);
   return publicUrl;
 }
@@ -360,16 +416,17 @@ async function importPage(source: SourcePage, existing?: BlogPost): Promise<Blog
   const uploadedUrls: string[] = [];
   for (let i = 0; i < imageUrls.length; i += 1) {
     const sourceUrl = imageUrls[i]!;
-    const ext = extensionFromUrl(sourceUrl);
-    const key = `journal/import/${source.slug}/${String(i + 1).padStart(2, "0")}.${ext}`;
+    const stem = String(i + 1).padStart(2, "0");
+    const fullKey = `journal/import/${source.slug}/${stem}.webp`;
+    const thumbKey = `journal/import/${source.slug}/${stem}-thumb.webp`;
     try {
-      const publicUrl = await uploadImage(sourceUrl, key);
+      const publicUrl = await uploadImage(sourceUrl, fullKey, thumbKey, source.url);
       uploadedUrls.push(publicUrl);
-      console.log(`  uploaded ${i + 1}/${imageUrls.length}`);
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      console.log(`  uploaded ${i + 1}/${imageUrls.length} → ${fullKey}`);
+      await new Promise((resolve) => setTimeout(resolve, 200));
     } catch (err) {
       console.warn(`  skip image ${i + 1}: ${err instanceof Error ? err.message : err}`);
-      if (process.env.HOTLINK_FALLBACK !== "0") {
+      if (HOTLINK_FALLBACK) {
         uploadedUrls.push(sourceUrl);
         console.warn(`  using hotlink fallback for image ${i + 1}`);
       }
@@ -405,8 +462,40 @@ async function importPage(source: SourcePage, existing?: BlogPost): Promise<Blog
   };
 }
 
+function loadExistingPostsFromJson(filePath: string): BlogPost[] {
+  const abs = path.isAbsolute(filePath) ? filePath : path.join(process.cwd(), filePath);
+  const raw = JSON.parse(fs.readFileSync(abs, "utf8")) as unknown;
+  if (!Array.isArray(raw)) throw new Error(`EXISTING_JSON must be a BlogPost array: ${abs}`);
+  return raw as BlogPost[];
+}
+
+function isManagedImportSlug(slug: string) {
+  if (SOURCES.some((s) => s.slug === slug)) return true;
+  // Prior broken slug from an earlier import (missing hyphen in ux-ui).
+  return slug === "eshave-uxui-case-study";
+}
+
+async function persistPosts(posts: BlogPost[], importedCount: number) {
+  if (OUT_JSON) {
+    const abs = path.isAbsolute(OUT_JSON) ? OUT_JSON : path.join(process.cwd(), OUT_JSON);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, JSON.stringify(posts, null, 2));
+    console.log(`\nWrote ${importedCount} imported draft(s) into ${abs} (${posts.length} total posts).`);
+  }
+  if (SKIP_DB_SAVE) {
+    console.log("Skipped DB save (SKIP_DB_SAVE/OUT_JSON). Apply OUT_JSON to blog_posts:v1 next.");
+    return;
+  }
+  await saveBlogPosts(posts);
+  console.log(`\nSaved ${importedCount} draft post(s) to blog_posts:v1.`);
+  console.log("Review at /admin/blog, publish when ready, then enable Blog in Website pages → Navigation.");
+}
+
 async function main() {
-  const existing = await getBlogPosts();
+  const existing = EXISTING_JSON ? loadExistingPostsFromJson(EXISTING_JSON) : await getBlogPosts();
+  if (EXISTING_JSON) {
+    console.log(`Loaded ${existing.length} existing post(s) from ${EXISTING_JSON}`);
+  }
 
   if (TEXT_ONLY) {
     const updated = [...existing];
@@ -431,15 +520,16 @@ async function main() {
       console.log(`\nDRY_RUN: would repair text on ${repaired} post(s).`);
       return;
     }
-    await saveBlogPosts(updated);
-    console.log(`\nRepaired text on ${repaired} post(s).`);
+    await persistPosts(updated, repaired);
     return;
   }
 
+  const keptPosts = FORCE
+    ? existing.filter((post) => !isManagedImportSlug(post.slug))
+    : existing;
   const existingSlugs = new Set(
-    FORCE ? existing.filter((post) => !SOURCES.some((s) => s.slug === post.slug)).map((p) => p.slug) : existing.map((p) => p.slug)
+    FORCE ? keptPosts.map((p) => p.slug) : existing.map((p) => p.slug)
   );
-  const keptPosts = FORCE ? existing.filter((post) => !SOURCES.some((s) => s.slug === post.slug)) : existing;
   const imported: BlogPost[] = [];
 
   for (const source of SOURCES) {
@@ -462,9 +552,7 @@ async function main() {
   }
 
   const merged = [...imported, ...keptPosts];
-  await saveBlogPosts(merged);
-  console.log(`\nSaved ${imported.length} draft post(s) to blog_posts:v1.`);
-  console.log("Review at /admin/blog, publish when ready, then enable Blog in Website pages → Navigation.");
+  await persistPosts(merged, imported.length);
 }
 
 main()

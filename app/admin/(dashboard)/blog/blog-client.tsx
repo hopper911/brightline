@@ -26,6 +26,7 @@ import StoryChaptersEditor from "@/components/admin/StoryChaptersEditor";
 import type { BlogAssistAction, BlogSuggestResult, BlogFormatResult } from "@/lib/ai/generateBlogPostAssist";
 import { isImportedJournalSlug } from "@/lib/blog-imported";
 import { fetchVisionAltText, mapWithConcurrency } from "@/lib/blog-image-alt";
+import { evaluateBlogPublishStandards } from "@/lib/blog-publish-standards";
 import type { HubSharedBlogEntry } from "@/lib/dual-brand/studio-hub";
 import { pollPlatformJobsUntilDone } from "@/lib/admin/poll-platform-job";
 import { getPublicR2Url } from "@/lib/r2";
@@ -162,6 +163,11 @@ export default function BlogAdminClient({
     [posts, selectedId]
   );
 
+  const publishStandards = useMemo(
+    () => (selected ? evaluateBlogPublishStandards(selected) : null),
+    [selected]
+  );
+
   const selectedShared = useMemo(
     () => sharedHubBlogs.find((e) => e.journalId === selectedSharedId) ?? null,
     [sharedHubBlogs, selectedSharedId]
@@ -271,6 +277,18 @@ export default function BlogAdminClient({
 
   function setStatus(nextStatus: BlogPostStatus) {
     if (!selected) return;
+    if (nextStatus === "PUBLISHED") {
+      const standards = evaluateBlogPublishStandards(selected);
+      if (!standards.ok) {
+        setSaveError(
+          `Publish standards not met: ${standards.errors.join(" · ")}. Fix the checklist, then publish.`
+        );
+        setSaveStatus("error");
+        return;
+      }
+    }
+    setSaveError("");
+    if (saveStatus === "error") setSaveStatus("idle");
     updateSelected({
       status: nextStatus,
       publishedAt:
@@ -1467,12 +1485,42 @@ export default function BlogAdminClient({
                 <button
                   type="button"
                   className={`btn text-xs ${selected.status === "PUBLISHED" ? "btn-primary" : "btn-ghost"}`}
+                  disabled={Boolean(publishStandards && !publishStandards.ok)}
+                  title={
+                    publishStandards && !publishStandards.ok
+                      ? publishStandards.errors.join(" · ")
+                      : "Publish to the public journal"
+                  }
                   onClick={() => setStatus("PUBLISHED")}
                 >
                   Publish
                 </button>
               </div>
             </div>
+            {publishStandards ? (
+              <div className="rounded-xl border border-white/10 bg-black/25 px-4 py-3">
+                <p className="text-[0.65rem] uppercase tracking-[0.16em] text-white/45">
+                  Publish standards
+                </p>
+                <ul className="mt-3 space-y-1.5">
+                  {publishStandards.checks.map((check) => (
+                    <li
+                      key={check.id}
+                      className={`text-xs ${check.ok ? "text-emerald-300/90" : "text-amber-200/90"}`}
+                    >
+                      {check.ok ? "✓" : "•"} {check.label}
+                      {!check.ok && check.detail ? (
+                        <span className="text-white/45"> — {check.detail}</span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-3 text-[0.7rem] leading-relaxed text-white/45">
+                  Every field stays editable. Drafts can be incomplete; publish requires a cover image
+                  (not video), title, slug, excerpt, and body.
+                </p>
+              </div>
+            ) : null}
             <div>
               <p className="mb-2 text-[0.65rem] uppercase tracking-[0.16em] text-white/45">Format</p>
               <div className="flex flex-wrap gap-2">

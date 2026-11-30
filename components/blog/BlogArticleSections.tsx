@@ -20,6 +20,7 @@ import {
   type BlogPost,
   type BlogSectionId,
 } from "@/lib/blog-post-model";
+import { isUsableBlogCoverImage } from "@/lib/blog-publish-standards";
 import { resolveJournalArticleMediaUrl } from "@/lib/journal-media";
 import { cleanStoryChapters } from "@/lib/story-chapters";
 
@@ -127,6 +128,7 @@ export default function BlogArticleSections({
 
     switch (id) {
       case "cover": {
+        if (!isUsableBlogCoverImage(post.coverImageUrl)) return null;
         const coverSrc = resolveJournalArticleMediaUrl(post.coverImageUrl);
         if (!coverSrc) return null;
         return (

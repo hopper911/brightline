@@ -1,5 +1,7 @@
 import Link from "next/link";
 import Reveal from "@/components/Reveal";
+import { isUsableBlogCoverImage } from "@/lib/blog-publish-standards";
+import { isVideoMediaKey } from "@/lib/portfolio-web-full";
 import { getPublicR2Url } from "@/lib/r2";
 import { mirotechSiteOrigin } from "@/lib/mirotech-site";
 
@@ -43,6 +45,22 @@ function paragraphs(body: string) {
     .split(/\n{2,}/)
     .map((block) => block.trim())
     .filter(Boolean);
+}
+
+function renderBodyBlock(block: string) {
+  const heading = block.match(/^(#{1,3})\s+(.+)$/s);
+  if (heading) {
+    const level = heading[1]!.length;
+    const text = heading[2]!.trim();
+    if (level === 1) {
+      return <h2 className="font-display text-2xl text-white">{text}</h2>;
+    }
+    if (level === 2) {
+      return <h2 className="font-display text-xl text-white">{text}</h2>;
+    }
+    return <h3 className="text-lg font-medium text-white/90">{text}</h3>;
+  }
+  return <p className="whitespace-pre-wrap leading-relaxed text-white/80">{block}</p>;
 }
 
 function takeawayLines(raw: string) {
@@ -89,7 +107,11 @@ export default function SharedJournalArticleView({
   blogIndexHref?: string;
 }) {
   const article = asPayload(post.articlePayload);
-  const cover = resolveSharedMediaSrc(post.heroImage);
+  const rawHero = post.heroImage?.trim() || "";
+  const cover =
+    rawHero && !isVideoMediaKey(rawHero) && isUsableBlogCoverImage(rawHero)
+      ? resolveSharedMediaSrc(rawHero)
+      : "";
   const coverAlt = article?.coverImageAlt?.trim() || post.title;
   const bodyBlocks = post.body ? paragraphs(post.body) : [];
   const takeaways = article?.keyTakeaways ? takeawayLines(article.keyTakeaways) : [];
@@ -151,12 +173,14 @@ export default function SharedJournalArticleView({
 
       {cover ? (
         <Reveal className="mt-10">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={cover}
-            alt={coverAlt}
-            className="w-full rounded-xl border border-white/10 object-cover"
-          />
+          <div className="relative aspect-[16/10] overflow-hidden rounded-xl border border-white/10">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={cover}
+              alt={coverAlt}
+              className="h-full w-full object-cover"
+            />
+          </div>
         </Reveal>
       ) : null}
 
@@ -189,11 +213,9 @@ export default function SharedJournalArticleView({
 
       {bodyBlocks.length > 0 ? (
         <Reveal className="mt-12">
-          <div className="space-y-5 text-white/80 leading-relaxed">
+          <div className="space-y-5">
             {bodyBlocks.map((block) => (
-              <p key={block.slice(0, 40)} className="whitespace-pre-wrap">
-                {block}
-              </p>
+              <div key={block.slice(0, 40)}>{renderBodyBlock(block)}</div>
             ))}
           </div>
         </Reveal>

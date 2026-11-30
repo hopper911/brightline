@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { authorizeAdminRequest } from "@/lib/admin-auth";
+import { evaluateBlogPublishStandards } from "@/lib/blog-publish-standards";
 import { revalidatePublicChrome } from "@/lib/revalidate-public-chrome";
 import { getBlogPosts, saveBlogPosts } from "@/lib/blog-posts";
+import { normalizePosts } from "@/lib/blog-post-model";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -46,7 +48,35 @@ export async function PATCH(req: Request) {
         ? (input as { posts: unknown[] }).posts
         : input;
 
-    let posts = await saveBlogPosts(postsInput);
+    const normalized = normalizePosts(postsInput);
+    const publishBlocks = normalized
+      .filter((post) => post.status === "PUBLISHED")
+      .map((post) => ({ post, standards: evaluateBlogPublishStandards(post) }))
+      .filter((row) => !row.standards.ok);
+
+    if (publishBlocks.length > 0) {
+      const details = publishBlocks
+        .map(
+          (row) =>
+            `${row.post.slug || row.post.title}: ${row.standards.errors.join("; ")}`
+        )
+        .join(" | ");
+      return NextResponse.json(
+        {
+          ok: false,
+          error: `Publish standards not met. Fix before publishing. ${details}`,
+          publishStandards: publishBlocks.map((row) => ({
+            id: row.post.id,
+            slug: row.post.slug,
+            errors: row.standards.errors,
+            checks: row.standards.checks,
+          })),
+        },
+        { status: 400 }
+      );
+    }
+
+    let posts = await saveBlogPosts(normalized);
 
     let mirotechSync: Array<{
       postId: string;

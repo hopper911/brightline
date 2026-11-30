@@ -102,12 +102,14 @@ function isTravelFormat(post: BlogPost) {
 
 /** Published journal posts for /blog (excludes travel format). */
 export const getPublishedBlogPosts = cache(async () => {
+  const { meetsPublicJournalIndexStandards } = await import("@/lib/blog-publish-standards");
   const posts = await getBlogPosts();
   return posts.filter(
     (post) =>
       post.status === "PUBLISHED" &&
       post.showInJournal !== false &&
-      isJournalFormat(post)
+      isJournalFormat(post) &&
+      meetsPublicJournalIndexStandards(post)
   );
 });
 
@@ -123,22 +125,28 @@ export const getPublishedTravelPosts = cache(async () => {
 });
 
 export const getHomepageJournalPosts = cache(async (limit = 3) => {
+  const { meetsPublicJournalIndexStandards } = await import("@/lib/blog-publish-standards");
   const posts = await getBlogPosts();
   return posts
     .filter(
       (post) =>
-        post.status === "PUBLISHED" && post.featureOnHome && isJournalFormat(post)
+        post.status === "PUBLISHED" &&
+        post.featureOnHome &&
+        isJournalFormat(post) &&
+        meetsPublicJournalIndexStandards(post)
     )
     .slice(0, Math.max(1, limit));
 });
 
 export const getCaseStudyJournalPosts = cache(async () => {
+  const { meetsPublicJournalIndexStandards } = await import("@/lib/blog-publish-standards");
   const posts = await getBlogPosts();
   return posts.filter(
     (post) =>
       post.status === "PUBLISHED" &&
       post.featureInCaseStudies &&
-      isJournalFormat(post)
+      isJournalFormat(post) &&
+      meetsPublicJournalIndexStandards(post)
   );
 });
 

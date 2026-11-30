@@ -1,0 +1,19 @@
+---
+description: Journal posts must meet publish standards before going live
+globs: app/blog/**/*.{ts,tsx},app/admin/(dashboard)/blog/**/*.{ts,tsx},app/api/admin/blog-posts/**/*.ts,lib/blog-publish-standards.ts,lib/blog-posts.ts,components/blog/**/*.{ts,tsx}
+alwaysApply: false
+---
+
+# Journal publish standards
+
+Public `/blog` must never show broken covers, empty image frames, or incomplete cards.
+
+## Hard rules
+
+1. **Publish gate** — `status: "PUBLISHED"` requires `evaluateBlogPublishStandards` to pass (title, slug, excerpt, body, usable image cover). Enforced in admin UI and `PATCH /api/admin/blog-posts`.
+2. **Public index** — only list posts that pass `meetsPublicJournalIndexStandards` (includes cover image). Never render a card with a missing/broken cover slot.
+3. **Covers are images** — never use `web_video` / `.mp4` (etc.) as `<img>` covers. Resolve R2 keys via `/api/media/public` helpers.
+4. **Admin remains fully editable** — drafts may be incomplete; do not strip fields or lock the editor. Standards only block publish / public listing.
+5. **No Adobe Portfolio hosts** on live posts — media must live on Brightline R2.
+
+Canonical module: `lib/blog-publish-standards.ts`.

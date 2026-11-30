@@ -18,6 +18,7 @@ import {
 } from "@/lib/admin-r2-manager";
 import { normalizeR2VaultId, resolveVaultForListPrefix, type R2VaultId } from "@/lib/r2-vaults";
 import { sortMediaByLastModified } from "@/lib/admin-r2-unified-media-sort";
+import { listObjectsDelimited } from "@/lib/storage-r2";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

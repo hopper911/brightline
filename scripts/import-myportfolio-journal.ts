@@ -17,7 +17,6 @@ import { blankBlogPost, getBlogPosts, saveBlogPosts, type BlogGalleryImage, type
 import { normalizeImportedBlogBody } from "@/lib/blog-imported";
 import { encodePortfolioWebpPair } from "@/lib/image-port/encode-webp";
 import { getPublicR2Url } from "@/lib/r2";
-import { getR2VaultCredentials } from "@/lib/r2-vaults";
 import { putObjectBuffer } from "@/lib/storage-r2";
 
 type SourcePage = {
@@ -284,21 +283,9 @@ function excerptFromBody(body: string, title: string) {
   return `${source.slice(0, 157).trim()}…`;
 }
 
+/** Prefer same-origin public media route — no Adobe hosts, no raw CDN dependency. */
 function absolutePublicMediaUrl(key: string): string {
-  const clean = key.replace(/^\/+/, "");
-  try {
-    const { publicUrl } = getR2VaultCredentials("brightline");
-    const base = (
-      process.env.NEXT_PUBLIC_R2_PUBLIC_URL ||
-      process.env.R2_PUBLIC_URL ||
-      publicUrl ||
-      ""
-    ).replace(/\/$/, "");
-    if (base) return `${base}/${clean}`;
-  } catch {
-    // fall through
-  }
-  return getPublicR2Url(clean);
+  return getPublicR2Url(key.replace(/^\/+/, ""));
 }
 
 function portfolioDownloadCandidates(sourceUrl: string): string[] {

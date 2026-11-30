@@ -81,11 +81,6 @@ const nextConfig: NextConfig = {
         hostname: "**.brightlinephotography.com",
         pathname: "/**",
       },
-      {
-        protocol: "https",
-        hostname: "cdn.myportfolio.com",
-        pathname: "/**",
-      },
     ],
   },
   async redirects() {

@@ -6,6 +6,7 @@ import Reveal from "@/components/Reveal";
 import { BRAND } from "@/lib/config/brand";
 import { formatBlogDate, getPublishedBlogPosts } from "@/lib/blog-posts";
 import { fetchDualBrandJournal } from "@/lib/dual-brand/content-api";
+import { resolveJournalCardMediaUrl } from "@/lib/journal-media";
 
 export const revalidate = 60;
 
@@ -43,7 +44,9 @@ export default async function BlogIndexPage() {
       href: `/blog/${post.slug}`,
       title: post.title,
       excerpt: post.excerpt,
-      coverImageUrl: post.coverImageUrl || null,
+      coverImageUrl: post.coverImageUrl
+        ? resolveJournalCardMediaUrl(post.coverImageUrl) || post.coverImageUrl
+        : null,
       coverImageAlt: post.coverImageAlt || post.title,
       dateLabel: formatBlogDate(post.publishedAt ?? post.updatedAt),
       tags: post.tags,

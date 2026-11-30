@@ -6,6 +6,7 @@ import {
   type GalleryBlock,
 } from "@/lib/gallery-blocks";
 import type { BlogGalleryImage } from "@/lib/blog-post-model";
+import { resolveJournalArticleMediaUrl } from "@/lib/journal-media";
 
 type Props = {
   title: string;
@@ -30,7 +31,7 @@ export default function BlogPostGallery({
     .filter((image) => image.url.trim())
     .map((image, index) => ({
       id: image.id || `img_${index}`,
-      src: image.url,
+      src: resolveJournalArticleMediaUrl(image.url) || image.url,
       alt: image.alt || `${title} image ${index + 1}`,
     }));
 

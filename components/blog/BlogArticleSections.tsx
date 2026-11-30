@@ -20,6 +20,7 @@ import {
   type BlogPost,
   type BlogSectionId,
 } from "@/lib/blog-post-model";
+import { resolveJournalArticleMediaUrl } from "@/lib/journal-media";
 import { cleanStoryChapters } from "@/lib/story-chapters";
 
 function paragraphs(body: string) {
@@ -125,13 +126,14 @@ export default function BlogArticleSections({
     if (useStories && storiesSkip.has(id)) return null;
 
     switch (id) {
-      case "cover":
-        if (!post.coverImageUrl) return null;
+      case "cover": {
+        const coverSrc = resolveJournalArticleMediaUrl(post.coverImageUrl);
+        if (!coverSrc) return null;
         return (
           <Reveal key={id} className="mt-10" delay={0.05}>
             <div className="relative aspect-[16/10] overflow-hidden rounded-2xl border border-white/10 image-guard-overlay">
               <Image
-                src={post.coverImageUrl}
+                src={coverSrc}
                 alt={post.coverImageAlt || post.title}
                 fill
                 priority
@@ -143,6 +145,7 @@ export default function BlogArticleSections({
             {placement === "afterCover" ? beforeAfterBlock : null}
           </Reveal>
         );
+      }
       case "takeaways":
         if (!post.keyTakeaways?.trim()) return null;
         return (

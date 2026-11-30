@@ -116,3 +116,14 @@ export function meetsPublicJournalIndexStandards(
   if (!post.title?.trim() || !post.slug?.trim()) return false;
   return isUsableBlogCoverImage(post.coverImageUrl);
 }
+
+/** Public /travel index: published travel posts need a usable cover too. */
+export function meetsPublicTravelIndexStandards(
+  post: Pick<BlogPost, "status" | "showInTravel" | "format" | "coverImageUrl" | "title" | "slug">
+): boolean {
+  if (post.status !== "PUBLISHED") return false;
+  if (post.showInTravel === false) return false;
+  if (post.format !== "travel") return false;
+  if (!post.title?.trim() || !post.slug?.trim()) return false;
+  return isUsableBlogCoverImage(post.coverImageUrl);
+}

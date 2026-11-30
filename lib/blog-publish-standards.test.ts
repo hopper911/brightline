@@ -3,6 +3,7 @@ import {
   evaluateBlogPublishStandards,
   isUsableBlogCoverImage,
   meetsPublicJournalIndexStandards,
+  meetsPublicTravelIndexStandards,
 } from "@/lib/blog-publish-standards";
 
 describe("blog publish standards", () => {
@@ -55,3 +56,16 @@ describe("blog publish standards", () => {
     ).toBe(false);
   });
 });
+
+  it("keeps incomplete travel posts off /travel", () => {
+    expect(
+      meetsPublicTravelIndexStandards({
+        status: "PUBLISHED",
+        showInTravel: true,
+        format: "travel",
+        title: "Twin Tails",
+        slug: "twin-tails-2",
+        coverImageUrl: "",
+      })
+    ).toBe(false);
+  });

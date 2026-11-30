@@ -115,12 +115,14 @@ export const getPublishedBlogPosts = cache(async () => {
 
 /** Published travel posts for /travel. */
 export const getPublishedTravelPosts = cache(async () => {
+  const { meetsPublicTravelIndexStandards } = await import("@/lib/blog-publish-standards");
   const posts = await getBlogPosts();
   return posts.filter(
     (post) =>
       post.status === "PUBLISHED" &&
       post.showInTravel !== false &&
-      isTravelFormat(post)
+      isTravelFormat(post) &&
+      meetsPublicTravelIndexStandards(post)
   );
 });
 

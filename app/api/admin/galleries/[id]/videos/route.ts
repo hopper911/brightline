@@ -3,9 +3,55 @@ import { prisma } from "@/lib/prisma";
 import { authorizeAdminRequest } from "@/lib/admin-auth";
 import { getClientUploadUrl } from "@/lib/image-strategy";
 import { getAdminGalleryDetail } from "@/lib/admin-gallery-detail";
+import { normalizeUploadContentType } from "@/lib/upload-mime";
+import { deleteObject } from "@/lib/storage-r2";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+async function deleteR2KeyBestEffort(key: string | null | undefined) {
+  const clean = key?.trim();
+  if (!clean || clean.includes("..")) return;
+  try {
+    await deleteObject(clean);
+  } catch {
+    // Missing object is fine when cleaning orphan rows.
+  }
+}
+
+export async function DELETE(
+  req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const isAdmin = await authorizeAdminRequest(req);
+  if (!isAdmin) {
+    return NextResponse.json({ ok: false, error: "Unauthorized." }, { status: 401 });
+  }
+
+  const { id: galleryId } = await context.params;
+  const body = (await req.json().catch(() => ({}))) as { videoId?: string };
+  const videoId = body.videoId?.trim();
+  if (!videoId) {
+    return NextResponse.json({ ok: false, error: "videoId is required." }, { status: 400 });
+  }
+
+  const video = await prisma.galleryVideo.findFirst({
+    where: { id: videoId, galleryId },
+    select: { id: true, storageKey: true, posterKey: true },
+  });
+  if (!video) {
+    return NextResponse.json({ ok: false, error: "Video not found in this gallery." }, { status: 404 });
+  }
+
+  await prisma.galleryVideo.delete({ where: { id: video.id } });
+  await Promise.all([
+    deleteR2KeyBestEffort(video.storageKey),
+    deleteR2KeyBestEffort(video.posterKey),
+  ]);
+
+  const gallery = await getAdminGalleryDetail(galleryId);
+  return NextResponse.json({ ok: true, gallery });
+}
 
 export async function POST(
   req: Request,
@@ -26,9 +72,12 @@ export async function POST(
   if (!body.filename) {
     return NextResponse.json({ ok: false, error: "Filename required." }, { status: 400 });
   }
-  const contentType = body.contentType || "video/mp4";
-  if (!contentType.startsWith("video/")) {
-    return NextResponse.json({ ok: false, error: "Only video uploads are supported." }, { status: 400 });
+  const contentType = normalizeUploadContentType(body.contentType || "video/mp4");
+  if (!contentType?.startsWith("video/")) {
+    return NextResponse.json(
+      { ok: false, error: "Only allowlisted video types are supported (mp4, webm, quicktime)." },
+      { status: 400 }
+    );
   }
 
   const safeName = body.filename.replace(/[^\w.-]/g, "-");

@@ -3,12 +3,29 @@ import { prisma } from "@/lib/prisma";
 import { authorizeAdminRequest } from "@/lib/admin-auth";
 import { getAdminGalleryDetail } from "@/lib/admin-gallery-detail";
 import { generateLowResForGalleryImage } from "@/lib/gallery-delivery-assets";
+import {
+  isPublicMediaKey,
+  normalizeMediaKey,
+} from "@/lib/media-key-access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** Keys under R2 that we attach as gallery stills (finalize uses sharp). */
 const IMAGE_KEY = /\.(jpe?g|png|webp|gif|avif)$/i;
+
+/** Never attach accounting / other-tenant private vault objects into a client gallery. */
+function isAttachableGalleryStillKey(key: string, galleryId: string): boolean {
+  const clean = normalizeMediaKey(key);
+  if (!clean || clean.includes("..")) return false;
+  if (clean.startsWith("accounting/")) return false;
+  if (clean.startsWith("delivery/")) return false;
+  if (clean.startsWith("client-galleries/")) {
+    return clean.startsWith(`client-galleries/${galleryId.toLowerCase()}/`);
+  }
+  // Public marketing prefixes (portfolio, work, acd, …) may be reused into a delivery gallery.
+  return isPublicMediaKey(key);
+}
 
 export async function POST(
   req: Request,
@@ -36,10 +53,16 @@ export async function POST(
     return NextResponse.json({ ok: false, error: "Gallery not found." }, { status: 404 });
   }
 
-  const imageKeys = keys.filter((k) => IMAGE_KEY.test(k));
+  const imageKeys = keys.filter(
+    (k) => IMAGE_KEY.test(k) && isAttachableGalleryStillKey(k, id)
+  );
   if (!imageKeys.length) {
     return NextResponse.json(
-      { ok: false, error: "No image keys (jpeg, png, webp, gif, avif)." },
+      {
+        ok: false,
+        error:
+          "No attachable image keys. Use this gallery’s client-galleries/ folder or public portfolio/work keys (not accounting/delivery/other galleries).",
+      },
       { status: 400 }
     );
   }

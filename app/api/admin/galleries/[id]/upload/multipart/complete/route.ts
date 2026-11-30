@@ -1,4 +1,3 @@
-import { concatNodeBuffers } from "@/lib/crypto-buffer";
 import { NextResponse } from "next/server";
 import { authorizeAdminRequest } from "@/lib/admin-auth";
 import { rejectCrossSiteMutation } from "@/lib/admin-request-origin";
@@ -110,7 +109,7 @@ export async function POST(
       const partKey = `${stagingPrefix}${String(i).padStart(5, "0")}`;
       chunks.push(await getObjectBuffer(partKey));
     }
-    const assembled = concatNodeBuffers(chunks);
+    const assembled = Buffer.concat(chunks as unknown as readonly Uint8Array[]) as Buffer;
     await putObjectBuffer({
       key: finalKey,
       body: assembled,

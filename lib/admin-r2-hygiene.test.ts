@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  annotateHygieneFields,
   collectKeysFromUnknown,
   duplicateStem,
+  groupDuplicateByEtag,
   groupDuplicateKeys,
   isHeavyObject,
   looksLikeR2Key,
+  quarantineTargetKey,
 } from "./admin-r2-hygiene";
 
 describe("admin-r2-hygiene", () => {
@@ -51,5 +54,55 @@ describe("admin-r2-hygiene", () => {
   it("rejects URLs as keys", () => {
     expect(looksLikeR2Key("https://example.com/a.webp")).toBe(false);
     expect(looksLikeR2Key("portfolio/arc/web_full/a.webp")).toBe(true);
+  });
+
+  it("groups same ETag as byte duplicates", () => {
+    const groups = groupDuplicateByEtag([
+      { key: "portfolio/arc/web_full/a.webp", size: 100, etag: '"abc"' },
+      { key: "work/copy/a.webp", size: 100, etag: "abc" },
+      { key: "work/other.webp", size: 50, etag: "xyz" },
+    ]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.keys).toHaveLength(2);
+    expect(groups[0]?.etag).toBe("abc");
+  });
+
+  it("annotates heavy, orphan, and stem dupes for a folder page", () => {
+    const referenced = new Set(["portfolio/arc/web_full/live.webp"]);
+    const map = annotateHygieneFields(
+      [
+        { key: "portfolio/arc/web_full/live.webp", size: 100_000, etag: "a" },
+        { key: "portfolio/arc/web_full/orphan.webp", size: 2 * 1024 * 1024, etag: "b" },
+        { key: "work/architecture/live.webp", size: 90_000, etag: "c" },
+      ],
+      referenced
+    );
+    expect(map.get("portfolio/arc/web_full/live.webp")?.used).toBe(true);
+    expect(map.get("portfolio/arc/web_full/orphan.webp")?.orphan).toBe(true);
+    expect(map.get("portfolio/arc/web_full/orphan.webp")?.heavy).toBe(true);
+    expect(map.get("portfolio/arc/web_full/live.webp")?.duplicateInFolder).toBe(true);
+    expect(map.get("work/architecture/live.webp")?.duplicateGroupSize).toBe(2);
+  });
+
+  it("marks thumb of live full as pairOfLive not orphan", () => {
+    const referenced = new Set(["portfolio/arc/web_full/a.webp"]);
+    const map = annotateHygieneFields(
+      [
+        { key: "portfolio/arc/web_full/a.webp", size: 100_000, etag: "a" },
+        { key: "portfolio/arc/web_thumb/a.webp", size: 20_000, etag: "b" },
+      ],
+      referenced
+    );
+    expect(map.get("portfolio/arc/web_thumb/a.webp")?.pairOfLive).toBe(true);
+    expect(map.get("portfolio/arc/web_thumb/a.webp")?.orphan).toBe(false);
+  });
+
+  it("builds quarantine keys under dated trash prefix", () => {
+    expect(quarantineTargetKey("portfolio/arc/web_full/a.webp", new Date("2026-11-30T12:00:00Z"))).toBe(
+      "_trash/2026-11-30/portfolio/arc/web_full/a.webp"
+    );
+    expect(
+      quarantineTargetKey("_trash/2026-11-29/portfolio/arc/web_full/a.webp", new Date("2026-11-30T12:00:00Z"))
+    ).toBe("_trash/2026-11-30/portfolio/arc/web_full/a.webp");
   });
 });

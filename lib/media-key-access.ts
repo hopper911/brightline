@@ -27,6 +27,8 @@ export const ADMIN_SIGNABLE_EXTRA_PREFIXES = [
   "journal/",
   "tmp/",
   "studio-os/",
+  /** Quarantine / soft cleanup — never public. */
+  "_trash/",
 ] as const;
 
 /** Studio Hub receipt objects (subset of studio-os/). */

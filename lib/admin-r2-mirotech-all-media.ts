@@ -69,7 +69,7 @@ export function mirotechAllMediaSourceLabel(
 }
 
 async function listFlatWithSizes(prefix: string, maxTotal: number, vault: R2VaultId) {
-  const objects: Array<{ key: string; size: number; lastModified: string | null }> = [];
+  const objects: Array<{ key: string; size: number; lastModified: string | null; etag: string | null }> = [];
   let token: string | undefined;
   let truncated = false;
 
@@ -85,6 +85,7 @@ async function listFlatWithSizes(prefix: string, maxTotal: number, vault: R2Vaul
         key: o.key,
         size: o.size,
         lastModified: o.lastModified,
+        etag: o.etag,
       });
       if (objects.length >= maxTotal) {
         truncated = true;
@@ -100,7 +101,7 @@ async function listFlatWithSizes(prefix: string, maxTotal: number, vault: R2Vaul
 }
 
 function mapObject(
-  o: { key: string; size: number; lastModified?: string | null },
+  o: { key: string; size: number; lastModified?: string | null; etag?: string | null },
   sourceVault: R2VaultId,
   cmsRef?: MirotechCmsMediaRef
 ): MirotechAllMediaItem | null {
@@ -126,6 +127,7 @@ function mapObject(
     sourceVault,
     sourceLabel: mirotechAllMediaSourceLabel(o.key, sourceVault, cmsRef),
     dbReferenced: Boolean(cmsRef),
+    etag: o.etag ?? null,
   };
 }
 

@@ -26,6 +26,12 @@ import {
   type R2UploadDestination,
 } from "@/lib/r2-upload-destination";
 import { browseLibraryRoots } from "@/lib/r2-browser-prefixes";
+import {
+  annotateHygieneFields,
+  isTrashKey,
+  quarantineTargetKey,
+  R2_TRASH_PREFIX,
+} from "@/lib/admin-r2-hygiene";
 import R2UploadDestinationPanel from "./r2-upload-destination-panel";
 
 type Root = { id: string; label: string; prefix: string };
@@ -51,7 +57,18 @@ type R2Object = {
   sourceVault?: R2VaultId;
   sourceLabel?: string;
   dbReferenced?: boolean;
+  etag?: string | null;
+  heavy?: boolean;
+  orphan?: boolean;
+  used?: boolean;
+  pairOfLive?: boolean;
+  duplicateInFolder?: boolean;
+  duplicateGroupSize?: number;
+  etagDuplicate?: boolean;
+  etagDuplicateGroupSize?: number;
 };
+
+type HygieneFilter = "all" | "unused" | "duplicates" | "heavy";
 
 type Usage = {
   key: string;
@@ -481,6 +498,10 @@ export default function R2ManagerClient({
   const [duplicateGroups, setDuplicateGroups] = useState<Array<{ stem: string; keys: string[] }> | null>(
     null
   );
+  const [etagDuplicateGroups, setEtagDuplicateGroups] = useState<
+    Array<{ etag: string; keys: string[] }> | null
+  >(null);
+  const [hygieneFilter, setHygieneFilter] = useState<HygieneFilter>("all");
   const [pairReport, setPairReport] = useState<{
     missingThumb: string[];
     missingFull: string[];
@@ -851,6 +872,37 @@ export default function R2ManagerClient({
     );
   }, [folders, search]);
 
+  const hygieneByKey = useMemo(() => {
+    const referenced = new Set<string>();
+    for (const o of objects) {
+      if (o.used || o.dbReferenced || usedMap[o.key]) referenced.add(o.key);
+    }
+    return annotateHygieneFields(
+      objects.map((o) => ({ key: o.key, size: o.size, etag: o.etag ?? null })),
+      referenced
+    );
+  }, [objects, usedMap]);
+
+  const resolveObjectHygiene = useCallback(
+    (o: R2Object) => {
+      const h = hygieneByKey.get(o.key);
+      const used = o.used ?? o.dbReferenced ?? usedMap[o.key] ?? h?.used ?? false;
+      const pairOfLive = o.pairOfLive ?? h?.pairOfLive ?? false;
+      const orphan = o.orphan ?? h?.orphan ?? (!used && !pairOfLive);
+      return {
+        heavy: o.heavy ?? h?.heavy ?? false,
+        orphan,
+        used,
+        pairOfLive,
+        duplicateInFolder: o.duplicateInFolder ?? h?.duplicateInFolder ?? false,
+        duplicateGroupSize: o.duplicateGroupSize ?? h?.duplicateGroupSize ?? 0,
+        etagDuplicate: o.etagDuplicate ?? h?.etagDuplicate ?? false,
+        etagDuplicateGroupSize: o.etagDuplicateGroupSize ?? h?.etagDuplicateGroupSize ?? 0,
+      };
+    },
+    [hygieneByKey, usedMap]
+  );
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const byKey = new Map(objects.map((o) => [o.key, o]));
@@ -862,9 +914,13 @@ export default function R2ManagerClient({
         if (qualityFilter !== "all" && o.quality !== qualityFilter) return false;
         if (kindFilter !== "all" && o.kind !== kindFilter) return false;
         if (q && !o.name.toLowerCase().includes(q) && !o.key.toLowerCase().includes(q) && !(o.sourceLabel?.toLowerCase().includes(q))) return false;
+        const hy = resolveObjectHygiene(o);
+        if (hygieneFilter === "unused" && !hy.orphan) return false;
+        if (hygieneFilter === "duplicates" && !hy.duplicateInFolder && !hy.etagDuplicate) return false;
+        if (hygieneFilter === "heavy" && !hy.heavy) return false;
         return true;
       });
-  }, [objects, orderedKeys, qualityFilter, kindFilter, search]);
+  }, [objects, orderedKeys, qualityFilter, kindFilter, search, hygieneFilter, resolveObjectHygiene]);
 
   const summaryByPrefix = useMemo(() => {
     const map = new Map<string, SummaryRow>();
@@ -1195,10 +1251,69 @@ export default function R2ManagerClient({
     fileInputRef.current?.click();
   }
 
+  function applyLoadedHygieneFilter(op: Exclude<ToolOp, "summary" | "pairs">) {
+    const orphan: string[] = [];
+    const heavy: HygieneItem[] = [];
+    const stemMap = new Map<string, string[]>();
+    const etagMap = new Map<string, string[]>();
+    for (const o of objects) {
+      const hy = resolveObjectHygiene(o);
+      if (hy.orphan) orphan.push(o.key);
+      if (hy.heavy) {
+        heavy.push({ key: o.key, name: o.name, sizeLabel: o.sizeLabel, previewUrl: o.previewUrl });
+      }
+      if (hy.duplicateInFolder && hy.duplicateGroupSize >= 2) {
+        const stem = o.name.replace(/\.[^.]+$/, "").toLowerCase();
+        const list = stemMap.get(stem) ?? [];
+        list.push(o.key);
+        stemMap.set(stem, list);
+      }
+      if (hy.etagDuplicate && o.etag) {
+        const list = etagMap.get(o.etag) ?? [];
+        list.push(o.key);
+        etagMap.set(o.etag, list);
+      }
+    }
+    if (op === "orphans") {
+      setOrphanKeys(orphan);
+      setHeavyItems(null);
+      setDuplicateGroups(null);
+      setEtagDuplicateGroups(null);
+      setHygieneFilter("unused");
+      setStatus(`Unused in current view: ${orphan.length} of ${objects.length}.`);
+    } else if (op === "heavy") {
+      setHeavyItems(heavy);
+      setOrphanKeys(null);
+      setDuplicateGroups(null);
+      setEtagDuplicateGroups(null);
+      setHygieneFilter("heavy");
+      setStatus(`Heavy in current view: ${heavy.length} of ${objects.length}.`);
+    } else {
+      const stemGroups = [...stemMap.entries()]
+        .filter(([, keys]) => keys.length >= 2)
+        .map(([stem, keys]) => ({ stem, keys }));
+      const etagGroups = [...etagMap.entries()]
+        .filter(([, keys]) => keys.length >= 2)
+        .map(([etag, keys]) => ({ etag, keys }));
+      setDuplicateGroups(stemGroups);
+      setEtagDuplicateGroups(etagGroups);
+      setOrphanKeys(null);
+      setHeavyItems(null);
+      setHygieneFilter("duplicates");
+      setStatus(
+        `Duplicates in current view: ${stemGroups.length} name groups, ${etagGroups.length} same-bytes groups.`
+      );
+    }
+  }
+
   async function runTool(op: ToolOp) {
     setBusy(true);
     setError("");
     try {
+      if (allMediaBrowse && op !== "summary" && op !== "pairs") {
+        applyLoadedHygieneFilter(op);
+        return;
+      }
       const res = await fetch("/api/admin/r2/tools", {
         method: "POST",
         credentials: "include",
@@ -1217,6 +1332,7 @@ export default function R2ManagerClient({
         orphans?: HygieneItem[];
         heavy?: HygieneItem[];
         duplicates?: Array<{ stem: string; keys: string[] }>;
+        etagDuplicates?: Array<{ etag: string; keys: string[] }>;
         missingThumb?: string[];
         missingFull?: string[];
         missingPoster?: string[];
@@ -1233,17 +1349,25 @@ export default function R2ManagerClient({
         setOrphanKeys((data.orphans ?? []).map((o) => o.key));
         setHeavyItems(null);
         setDuplicateGroups(null);
+        setEtagDuplicateGroups(null);
+        setHygieneFilter("unused");
         setStatus(`Unused: ${(data.orphans ?? []).length} of ${data.scanned ?? 0}${trunc}.`);
       } else if (op === "heavy") {
         setHeavyItems(data.heavy ?? []);
         setOrphanKeys(null);
         setDuplicateGroups(null);
+        setEtagDuplicateGroups(null);
+        setHygieneFilter("heavy");
         setStatus(`Heavy files: ${(data.heavy ?? []).length} of ${data.scanned ?? 0}${trunc}.`);
       } else if (op === "duplicates") {
         setDuplicateGroups(data.duplicates ?? []);
+        setEtagDuplicateGroups(data.etagDuplicates ?? []);
         setOrphanKeys(null);
         setHeavyItems(null);
-        setStatus(`Duplicate groups: ${(data.duplicates ?? []).length}${trunc}.`);
+        setHygieneFilter("duplicates");
+        setStatus(
+          `Duplicate groups: ${(data.duplicates ?? []).length} name · ${(data.etagDuplicates ?? []).length} same-bytes${trunc}.`
+        );
       } else {
         setPairReport({
           missingThumb: data.missingThumb ?? [],
@@ -1258,6 +1382,78 @@ export default function R2ManagerClient({
     } finally {
       setBusy(false);
     }
+  }
+
+  async function runQuarantine() {
+    const keys = [...selected].filter((k) => !isTrashKey(k));
+    if (!keys.length) {
+      setError("Select files that are not already in trash.");
+      return;
+    }
+    const usedSelected = keys.filter((k) => resolveObjectHygiene(objects.find((o) => o.key === k) ?? {
+      key: k,
+      name: k,
+      size: 0,
+      sizeLabel: "",
+      lastModified: null,
+      quality: "unclassified",
+      qualityLabel: "",
+      kind: "other",
+      previewUrl: "",
+      pairKey: null,
+      pairPresent: false,
+    }).used);
+    if (
+      usedSelected.length &&
+      !window.confirm(
+        `${usedSelected.length} selected file(s) still appear referenced. Quarantine anyway? (references will be rewritten to trash paths)`
+      )
+    ) {
+      return;
+    }
+    if (!window.confirm(`Move ${keys.length} file(s) to ${R2_TRASH_PREFIX}${new Date().toISOString().slice(0, 10)}/?`)) {
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const items = keys.map((from) => ({ from, to: quarantineTargetKey(from) }));
+      let moved = 0;
+      let failed = 0;
+      for (let i = 0; i < items.length; i += 30) {
+        const batch = items.slice(i, i + 30);
+        const res = await fetch("/api/admin/r2/move", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ items: batch, vault: vaultRef.current }),
+        });
+        const data = (await res.json()) as { ok?: boolean; error?: string; moved?: number; failed?: number };
+        if (!res.ok) throw new Error(data.error || "Quarantine move failed");
+        moved += data.moved ?? 0;
+        failed += data.failed ?? 0;
+        if (i + 30 < items.length) await new Promise((r) => setTimeout(r, 2000));
+      }
+      setStatus(`Quarantined ${moved}${failed ? `, ${failed} failed` : ""}.`);
+      setSelected(new Set());
+      if (allMediaBrowse) await loadAllMedia(kindFilter);
+      else await load(prefix || R2_TRASH_PREFIX);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Quarantine failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function purgeTrashSelected() {
+    const keys = [...selected].filter(isTrashKey);
+    if (!keys.length) {
+      setError("Select files under _trash/ to permanently delete.");
+      return;
+    }
+    const typed = window.prompt(`Type DELETE to permanently remove ${keys.length} quarantined object(s):`);
+    if (typed !== "DELETE") return;
+    await runDelete(true, keys);
   }
 
   return (
@@ -1602,12 +1798,42 @@ export default function R2ManagerClient({
             key={op}
             type="button"
             className="rounded-full border border-white/15 px-3 py-1.5 text-xs uppercase tracking-[0.16em] text-white/70 hover:border-white/35 hover:text-white disabled:opacity-40"
-            disabled={busy || !prefix}
+            disabled={busy || (op === "pairs" && !prefix && !allMediaBrowse)}
             onClick={() => void runTool(op)}
+            title={
+              allMediaBrowse && op !== "pairs"
+                ? "Scans the currently loaded media view"
+                : op === "pairs" && !prefix
+                  ? "Open a folder to scan missing pairs"
+                  : undefined
+            }
           >
             {op === "orphans" ? "Unused" : op === "duplicates" ? "Duplicates" : op === "heavy" ? "Heavy" : "Missing pairs"}
           </button>
         ))}
+        <div className="flex flex-wrap gap-1">
+          {(
+            [
+              ["all", "All"],
+              ["unused", "Unused"],
+              ["duplicates", "Dupes"],
+              ["heavy", "Heavy"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setHygieneFilter(id)}
+              className={`rounded-full border px-2.5 py-1.5 text-[10px] uppercase tracking-[0.14em] ${
+                hygieneFilter === id
+                  ? "border-white/40 bg-white/15 text-white"
+                  : "border-white/15 text-white/55 hover:border-white/30 hover:text-white"
+              }`}
+            >
+              Filter · {label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {error ? <p className="mt-4 text-sm text-red-300">{error}</p> : null}
@@ -1633,12 +1859,19 @@ export default function R2ManagerClient({
         </div>
       ) : null}
 
-      {(orphanKeys || heavyItems || duplicateGroups || pairReport) && (
+      {(orphanKeys || heavyItems || duplicateGroups || etagDuplicateGroups || pairReport) && (
         <div className="mt-4 rounded-xl border border-white/10 bg-black/30 p-4 text-sm text-white/70">
           {orphanKeys ? (
             <div className="flex flex-wrap items-center gap-3">
-              <span>{orphanKeys.length} unused in this prefix</span>
-              <button type="button" className="btn btn-ghost" onClick={() => setSelected(new Set(orphanKeys))}>
+              <span>{orphanKeys.length} unused</span>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => {
+                  setSelected(new Set(orphanKeys));
+                  setHygieneFilter("unused");
+                }}
+              >
                 Select unused
               </button>
               <button type="button" className="btn btn-ghost" onClick={() => setOrphanKeys(null)}>
@@ -1653,7 +1886,10 @@ export default function R2ManagerClient({
                 <button
                   type="button"
                   className="btn btn-ghost"
-                  onClick={() => setSelected(new Set(heavyItems.map((h) => h.key)))}
+                  onClick={() => {
+                    setSelected(new Set(heavyItems.map((h) => h.key)));
+                    setHygieneFilter("heavy");
+                  }}
                 >
                   Select heavy
                 </button>
@@ -1673,15 +1909,45 @@ export default function R2ManagerClient({
           {duplicateGroups ? (
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-3">
-                <span>{duplicateGroups.length} duplicate groups</span>
+                <span>{duplicateGroups.length} name duplicate groups</span>
                 <button
                   type="button"
                   className="btn btn-ghost"
-                  onClick={() => setSelected(new Set(duplicateGroups.flatMap((g) => g.keys)))}
+                  onClick={() => {
+                    // Prefer selecting unused extras; keep at least one live copy unselected when possible
+                    const next = new Set<string>();
+                    for (const g of duplicateGroups) {
+                      const unused = g.keys.filter((k) => !resolveObjectHygiene({
+                        key: k,
+                        name: k,
+                        size: 0,
+                        sizeLabel: "",
+                        lastModified: null,
+                        quality: "unclassified",
+                        qualityLabel: "",
+                        kind: "other",
+                        previewUrl: "",
+                        pairKey: null,
+                        pairPresent: false,
+                        ...(objects.find((o) => o.key === k) ?? {}),
+                      }).used);
+                      if (unused.length) unused.forEach((k) => next.add(k));
+                      else g.keys.slice(1).forEach((k) => next.add(k));
+                    }
+                    setSelected(next);
+                    setHygieneFilter("duplicates");
+                  }}
                 >
-                  Select all dupes
+                  Select extra dupes
                 </button>
-                <button type="button" className="btn btn-ghost" onClick={() => setDuplicateGroups(null)}>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    setDuplicateGroups(null);
+                    setEtagDuplicateGroups(null);
+                  }}
+                >
                   Dismiss
                 </button>
               </div>
@@ -1689,6 +1955,34 @@ export default function R2ManagerClient({
                 {duplicateGroups.slice(0, 20).map((g) => (
                   <li key={g.stem}>
                     {g.stem} · {g.keys.length} copies
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {etagDuplicateGroups?.length ? (
+            <div className="mt-3 space-y-2">
+              <div className="flex flex-wrap items-center gap-3">
+                <span>{etagDuplicateGroups.length} same-bytes groups</span>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    const next = new Set(selected);
+                    for (const g of etagDuplicateGroups) {
+                      g.keys.slice(1).forEach((k) => next.add(k));
+                    }
+                    setSelected(next);
+                    setHygieneFilter("duplicates");
+                  }}
+                >
+                  Select extra same-bytes
+                </button>
+              </div>
+              <ul className="max-h-32 overflow-y-auto text-xs text-white/50">
+                {etagDuplicateGroups.slice(0, 15).map((g) => (
+                  <li key={g.etag}>
+                    etag {g.etag.slice(0, 12)}… · {g.keys.length} copies
                   </li>
                 ))}
               </ul>
@@ -1882,6 +2176,19 @@ export default function R2ManagerClient({
               <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void runCompactSelected()}>
                 Compact to WebP
               </button>
+              <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void runQuarantine()}>
+                Quarantine to trash
+              </button>
+              {[...selected].some(isTrashKey) ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost text-red-300"
+                  disabled={busy}
+                  onClick={() => void purgeTrashSelected()}
+                >
+                  Purge trash
+                </button>
+              ) : null}
               <button type="button" className="btn btn-ghost text-red-300" disabled={busy} onClick={() => void runDelete()}>
                 Delete
               </button>
@@ -1986,21 +2293,42 @@ export default function R2ManagerClient({
                               <span className="block text-center text-[10px] text-white">✓</span>
                             ) : null}
                           </button>
-                          {allMediaBrowse && o.dbReferenced ? (
-                            <span className="absolute right-2 top-2 z-10 rounded-full bg-emerald-500/25 px-2 py-0.5 text-[0.55rem] uppercase tracking-wider text-emerald-100">
-                              In CMS
-                            </span>
-                          ) : !allMediaBrowse ? (
-                            <span
-                              className={`absolute right-2 top-2 z-10 rounded-full px-2 py-0.5 text-[0.55rem] uppercase tracking-wider ${
-                                usedMap[o.key]
-                                  ? "bg-emerald-500/25 text-emerald-100"
-                                  : "bg-white/10 text-white/50"
-                              }`}
-                            >
-                              {usedMap[o.key] ? "Used" : "Unused"}
-                            </span>
-                          ) : null}
+                          {(() => {
+                            const hy = resolveObjectHygiene(o);
+                            return (
+                              <div className="absolute right-2 top-2 z-10 flex max-w-[70%] flex-col items-end gap-0.5">
+                                {hy.used ? (
+                                  <span className="rounded-full bg-emerald-500/25 px-2 py-0.5 text-[0.55rem] uppercase tracking-wider text-emerald-100">
+                                    {allMediaBrowse ? "In use" : "Used"}
+                                  </span>
+                                ) : hy.pairOfLive ? (
+                                  <span className="rounded-full bg-sky-500/30 px-2 py-0.5 text-[0.55rem] uppercase tracking-wider text-sky-100">
+                                    Pair
+                                  </span>
+                                ) : (
+                                  <span className="rounded-full bg-amber-500/30 px-2 py-0.5 text-[0.55rem] uppercase tracking-wider text-amber-100">
+                                    Unused
+                                  </span>
+                                )}
+                                {hy.duplicateInFolder || hy.etagDuplicate ? (
+                                  <span className="rounded-full bg-violet-500/30 px-2 py-0.5 text-[0.55rem] uppercase tracking-wider text-violet-100">
+                                    Dup ×
+                                    {Math.max(hy.duplicateGroupSize, hy.etagDuplicateGroupSize, 2)}
+                                  </span>
+                                ) : null}
+                                {hy.heavy ? (
+                                  <span className="rounded-full bg-rose-500/35 px-2 py-0.5 text-[0.55rem] uppercase tracking-wider text-rose-100">
+                                    Heavy
+                                  </span>
+                                ) : null}
+                                {isTrashKey(o.key) ? (
+                                  <span className="rounded-full bg-white/15 px-2 py-0.5 text-[0.55rem] uppercase tracking-wider text-white/70">
+                                    Trash
+                                  </span>
+                                ) : null}
+                              </div>
+                            );
+                          })()}
                           {allMediaBrowse && o.sourceLabel ? (
                             <button
                               type="button"
@@ -2063,7 +2391,7 @@ export default function R2ManagerClient({
                             <th className="px-3 py-2"> </th>
                             <th className="px-3 py-2">Name</th>
                             {allMediaBrowse ? <th className="px-3 py-2">Source</th> : null}
-                            {!allMediaBrowse ? <th className="px-3 py-2">Status</th> : null}
+                            <th className="px-3 py-2">Status</th>
                             <th className="px-3 py-2">Quality</th>
                             <th className="px-3 py-2">Size</th>
                           </tr>
@@ -2107,11 +2435,20 @@ export default function R2ManagerClient({
                                   )}
                                 </td>
                               ) : null}
-                              {!allMediaBrowse ? (
-                                <td className="px-3 py-2 text-xs text-white/45">
-                                  {usedMap[o.key] ? "Used" : "Unused"}
-                                </td>
-                              ) : null}
+                              <td className="px-3 py-2 text-xs text-white/55">
+                                {(() => {
+                                  const hy = resolveObjectHygiene(o);
+                                  const bits = [
+                                    hy.used ? "Used" : "Unused",
+                                    hy.duplicateInFolder || hy.etagDuplicate
+                                      ? `Dup×${Math.max(hy.duplicateGroupSize, hy.etagDuplicateGroupSize, 2)}`
+                                      : null,
+                                    hy.heavy ? "Heavy" : null,
+                                    isTrashKey(o.key) ? "Trash" : null,
+                                  ].filter(Boolean);
+                                  return bits.join(" · ");
+                                })()}
+                              </td>
                               <td className="px-3 py-2">
                                 <span
                                   className={`rounded-full px-2 py-0.5 text-[0.55rem] uppercase tracking-wider ring-1 ${qualityBadgeClass(

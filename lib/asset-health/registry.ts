@@ -95,6 +95,7 @@ export async function collectBrightlineDbAssetRefs(): Promise<AssetRef[]> {
     expenses,
     documents,
     settings,
+    platformAssets,
   ] = await Promise.all([
     prisma.mediaAsset.findMany({
       select: {
@@ -164,6 +165,9 @@ export async function collectBrightlineDbAssetRefs(): Promise<AssetRef[]> {
       select: { id: true, draftPdfKey: true, signedPdfKey: true },
     }),
     prisma.siteSetting.findMany({ select: { key: true, value: true } }),
+    prisma.platformAsset.findMany({
+      select: { id: true, objectKey: true, filename: true },
+    }),
   ]);
 
   const refs: AssetRef[] = [];
@@ -436,6 +440,15 @@ export async function collectBrightlineDbAssetRefs(): Promise<AssetRef[]> {
         editHref: "/admin/settings",
       });
     }
+  }
+
+  for (const pa of platformAssets) {
+    pushRef(refs, pa.objectKey, {
+      entityType: "PlatformAsset",
+      entityId: pa.id,
+      field: "objectKey",
+      label: pa.filename ? `Platform asset · ${pa.filename}` : "Platform asset",
+    });
   }
 
   return refs;

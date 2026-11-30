@@ -17,12 +17,13 @@ describe("r2-vaults", () => {
     expect(normalizeR2VaultId("mirotech-site")).toBe("mirotech-site");
   });
 
-  it("allowlists Mirotech site CMS prefixes only", () => {
+  it("allowlists Mirotech site CMS prefixes plus trash quarantine", () => {
     expect(MIROTECH_SITE_ALLOWED_PREFIXES).toEqual([
       "projects/",
       "journal/",
       "resume/",
       "site/",
+      "_trash/",
     ]);
   });
 

@@ -18,6 +18,8 @@ export type UnifiedMediaItem = {
   sourceLabel: string;
   /** True when key came from CMS/DB reference pass (not bucket scan only). */
   dbReferenced?: boolean;
+  /** ListObjects ETag when available (same-bytes duplicate grouping). */
+  etag?: string | null;
 };
 
 export type UnifiedMediaCollectResult = {

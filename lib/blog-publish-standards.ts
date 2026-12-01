@@ -4,7 +4,7 @@
  */
 import { isVideoMediaKey } from "@/lib/portfolio-web-full";
 import { extractPublicMediaKey } from "@/lib/r2-key";
-import type { BlogPost } from "@/lib/blog-post-model";
+import { blogStoryContentLength, type BlogPost } from "@/lib/blog-post-model";
 
 export type BlogPublishCheckId =
   | "title"
@@ -49,12 +49,22 @@ export function isUsableBlogCoverImage(coverImageUrl: string | null | undefined)
 export function evaluateBlogPublishStandards(
   post: Pick<
     BlogPost,
-    "title" | "excerpt" | "body" | "coverImageUrl" | "slug" | "status" | "format"
+    | "title"
+    | "excerpt"
+    | "body"
+    | "coverImageUrl"
+    | "slug"
+    | "status"
+    | "format"
+    | "editorialSections"
   >
 ): BlogPublishStandardsResult {
   const title = post.title?.trim() || "";
   const excerpt = post.excerpt?.trim() || "";
-  const body = post.body?.trim() || "";
+  const storyLen = blogStoryContentLength({
+    body: post.body ?? "",
+    editorialSections: post.editorialSections ?? [],
+  });
   const slug = post.slug?.trim() || "";
   const cover = post.coverImageUrl?.trim() || "";
 
@@ -82,8 +92,11 @@ export function evaluateBlogPublishStandards(
     {
       id: "body",
       label: "Body",
-      ok: body.length >= 40,
-      detail: body.length >= 40 ? undefined : "Add body copy (40+ characters).",
+      ok: storyLen >= 40,
+      detail:
+        storyLen >= 40
+          ? undefined
+          : "Add body copy or fill editorial sections (40+ characters).",
     },
     {
       id: "cover",

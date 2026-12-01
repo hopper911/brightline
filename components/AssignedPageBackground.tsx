@@ -21,6 +21,7 @@ export default async function AssignedPageBackground({
   if (assigned) {
     return (
       <PageBackground
+        key={`assigned:${pageKey}:${assigned.media}`}
         media={assigned.media}
         poster={assigned.poster}
         forceLocalBackground
@@ -33,6 +34,7 @@ export default async function AssignedPageBackground({
     // Entity/page cover media outranks site Live (page assignment → entity → site).
     return (
       <PageBackground
+        key={`fallback:${pageKey}:${media}`}
         media={media}
         poster={fallbackPoster ?? undefined}
         forceLocalBackground
@@ -41,7 +43,7 @@ export default async function AssignedPageBackground({
   }
 
   if (emptyFallback) {
-    return <PageBackground />;
+    return <PageBackground key={`empty:${pageKey}`} />;
   }
 
   return null;

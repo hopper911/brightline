@@ -25,6 +25,7 @@ describe("blog publish standards", () => {
       coverImageUrl: "",
       status: "DRAFT",
       format: "journal",
+      editorialSections: [],
     });
     expect(result.ok).toBe(false);
     expect(result.errors.length).toBeGreaterThan(0);
@@ -39,8 +40,67 @@ describe("blog publish standards", () => {
       coverImageUrl: "portfolio/arc/web_full/arc-260324-15.webp",
       status: "DRAFT",
       format: "journal",
+      editorialSections: [],
     });
     expect(result.ok).toBe(true);
+  });
+
+  it("allows publish when editorial sections supply story content", () => {
+    const result = evaluateBlogPublishStandards({
+      title: "Systems essay",
+      slug: "systems-essay",
+      excerpt: "A short excerpt that clears the twenty-four character bar.",
+      body: "",
+      coverImageUrl: "portfolio/arc/web_full/arc-260324-15.webp",
+      status: "DRAFT",
+      format: "journal",
+      editorialSections: [
+        {
+          id: "es1",
+          heading: "Introduction",
+          guidance: "Internal only",
+          body: "Enough editorial body copy in a section to clear the forty character story requirement.",
+          quote: "",
+          quoteAttribution: "",
+          images: [],
+          collapsed: false,
+        },
+      ],
+    });
+    expect(result.ok).toBe(true);
+  });
+
+  it("blocks publish when editorial sections only have images and no prose", () => {
+    const result = evaluateBlogPublishStandards({
+      title: "Image only",
+      slug: "image-only",
+      excerpt: "A short excerpt that clears the twenty-four character bar.",
+      body: "",
+      coverImageUrl: "portfolio/arc/web_full/arc-260324-15.webp",
+      status: "DRAFT",
+      format: "journal",
+      editorialSections: [
+        {
+          id: "es1",
+          heading: "Gallery",
+          guidance: "Internal",
+          body: "",
+          quote: "",
+          quoteAttribution: "",
+          images: [
+            {
+              id: "i1",
+              url: "portfolio/arc/web_full/arc-260324-15.webp",
+              alt: "x",
+              caption: "",
+            },
+          ],
+          collapsed: false,
+        },
+      ],
+    });
+    expect(result.ok).toBe(false);
+    expect(result.checks.find((c) => c.id === "body")?.ok).toBe(false);
   });
 
   it("keeps incomplete published posts off the public index", () => {
@@ -55,7 +115,6 @@ describe("blog publish standards", () => {
       })
     ).toBe(false);
   });
-});
 
   it("keeps incomplete travel posts off /travel", () => {
     expect(
@@ -69,3 +128,4 @@ describe("blog publish standards", () => {
       })
     ).toBe(false);
   });
+});

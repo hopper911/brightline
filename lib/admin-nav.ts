@@ -40,6 +40,12 @@ export const DEFAULT_ADMIN_NAV_GROUPS: AdminNavGroup[] = [
       { id: "website_pages", label: "Website pages", href: "/admin/pages", visible: true },
       { id: "hero_showcase", label: "Hero showcase", href: "/admin/hero-showcase", visible: true },
       { id: "blog", label: "Blog", href: "/admin/blog", visible: true },
+      {
+        id: "blog_templates",
+        label: "Article Templates",
+        href: "/admin/blog/templates",
+        visible: true,
+      },
       { id: "service_pages", label: "Service pages", href: "/admin/services", visible: true },
       { id: "service_sections", label: "Service sections", href: "/admin/service-sections", visible: true },
       { id: "work_sections", label: "Work sections", href: "/admin/work-sections", visible: true },

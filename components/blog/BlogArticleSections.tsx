@@ -7,6 +7,7 @@ import BlogPostGallery from "@/components/blog/BlogPostGallery";
 import BlogPostVideos from "@/components/blog/BlogPostVideos";
 import GoogleReviewCard from "@/components/blog/GoogleReviewCard";
 import TravelItineraryMap from "@/components/blog/TravelItineraryMap";
+import BlogEditorialSections from "@/components/blog/BlogEditorialSections";
 import StoryChapters from "@/components/story/StoryChapters";
 import {
   blankTravel,
@@ -15,6 +16,7 @@ import {
   hasCaseStudyProblem,
   hasCaseStudySolution,
   hasGoogleReview,
+  hasPublicEditorialSections,
   hasTravelMap,
   resolveSectionOrder,
   type BlogPost,
@@ -100,6 +102,7 @@ export default function BlogArticleSections({
   const bodyBlocks = paragraphs(post.body);
   const storyChapters = cleanStoryChapters(post.storyChapters);
   const useStories = storyChapters.length > 0;
+  const useEditorial = !useStories && hasPublicEditorialSections(post.editorialSections);
   const showBeforeAfter = hasBeforeAfter(post.beforeAfter);
   const placement = post.beforeAfter.placement;
   const sectionOrder = resolveSectionOrder(post);
@@ -122,9 +125,12 @@ export default function BlogArticleSections({
   ) : null;
 
   const storiesSkip = new Set<BlogSectionId>(["cover", "takeaways", "case", "body"]);
+  /** When editorial sections carry the narrative, skip classic body to avoid empty shells. */
+  const editorialSkip = new Set<BlogSectionId>(["body"]);
 
   function renderSection(id: BlogSectionId) {
     if (useStories && storiesSkip.has(id)) return null;
+    if (useEditorial && editorialSkip.has(id)) return null;
 
     switch (id) {
       case "cover": {
@@ -144,6 +150,11 @@ export default function BlogArticleSections({
                 className="object-cover"
               />
             </div>
+            {post.coverImageCaption?.trim() ? (
+              <p className="mt-3 text-xs leading-relaxed text-white/50">
+                {post.coverImageCaption.trim()}
+              </p>
+            ) : null}
             {placement === "afterCover" ? beforeAfterBlock : null}
           </Reveal>
         );
@@ -330,7 +341,26 @@ export default function BlogArticleSections({
           <StoryChapters chapters={storyChapters} pool={galleryPool} />
         </div>
       ) : null}
+      {useEditorial ? (
+        <BlogEditorialSections sections={post.editorialSections} reveal={reveal} />
+      ) : null}
       {sectionOrder.map((id) => renderSection(id))}
+      {post.references?.trim() ? (
+        <Reveal className="mt-14" delay={0.1}>
+          <h2 className="text-[0.65rem] uppercase tracking-[0.28em] text-white/45">References</h2>
+          <div className="mt-4 space-y-2">
+            {post.references
+              .split(/\n+/)
+              .map((line) => line.trim())
+              .filter(Boolean)
+              .map((line) => (
+                <p key={line.slice(0, 64)} className="text-sm leading-relaxed text-white/65">
+                  {line}
+                </p>
+              ))}
+          </div>
+        </Reveal>
+      ) : null}
     </>
   );
 }

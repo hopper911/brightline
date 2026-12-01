@@ -18,6 +18,30 @@ export type BlogGalleryImage = {
   alt: string;
 };
 
+/** Image inside an editorial section (supports caption). */
+export type BlogEditorialSectionImage = {
+  id: string;
+  url: string;
+  alt: string;
+  caption: string;
+};
+
+/**
+ * Free-form editorial section copied from a template into an independent draft.
+ * `guidance` is admin-only and must never render publicly.
+ */
+export type BlogEditorialSection = {
+  id: string;
+  heading: string;
+  guidance: string;
+  body: string;
+  quote: string;
+  quoteAttribution: string;
+  images: BlogEditorialSectionImage[];
+  /** Editor UX only — ignored on public pages. */
+  collapsed: boolean;
+};
+
 export type BlogBeforeAfterPlacement = "afterCover" | "afterBody" | "afterGallery";
 
 export type BlogBeforeAfter = {
@@ -233,6 +257,8 @@ export type BlogPost = {
   id: string;
   slug: string;
   title: string;
+  /** Optional secondary title line under the main title. */
+  subtitle: string;
   excerpt: string;
   body: string;
   /** Editorial pull quote shown after the excerpt. */
@@ -243,11 +269,30 @@ export type BlogPost = {
   photoCredits: string;
   coverImageUrl: string;
   coverImageAlt: string;
+  /** Optional caption under the hero/cover image. */
+  coverImageCaption: string;
   galleryImages: BlogGalleryImage[];
   /** Ordered carousel/grid blocks over galleryImages (shared pool). */
   galleryBlocks: GalleryBlock[];
   /** Multi-story chapters; empty = classic body/caseStudy layout. */
   storyChapters: StoryChapter[];
+  /**
+   * Template-derived editorial sections (independent copy).
+   * When non-empty and storyChapters are empty, public render prefers these over plain body.
+   */
+  editorialSections: BlogEditorialSection[];
+  /** Provenance — template id at draft creation (empty if blank). */
+  sourceTemplateId: string;
+  /** Provenance — stable template key (A01, E01, …). */
+  sourceTemplateKey: string;
+  /** Editorial series / collection label. */
+  collection: string;
+  /** Multiline references / bibliography (plain text). */
+  references: string;
+  /** Other local BlogPost ids for related reading. */
+  relatedPostIds: string[];
+  /** Social/OG image override; empty → use cover. */
+  ogImageUrl: string;
   beforeAfter: BlogBeforeAfter;
   caseStudy: BlogCaseStudySections;
   /** Ordered multi-video list (YouTube / Instagram / R2 / AI). */
@@ -391,6 +436,84 @@ function cleanTags(value: unknown): string[] {
     .map((item) => (typeof item === "string" ? item.trim() : ""))
     .filter(Boolean)
     .slice(0, 12);
+}
+
+function cleanEditorialSectionImages(value: unknown): BlogEditorialSectionImage[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      if (!item || typeof item !== "object") return null;
+      const row = item as Record<string, unknown>;
+      // Same host/key allowlist as video posters (no arbitrary external trackers).
+      const url = cleanVideoPosterUrl(row.url);
+      if (!url) return null;
+      return {
+        id: cleanString(row.id) || newId(),
+        url,
+        alt: cleanString(row.alt),
+        caption: cleanString(row.caption),
+      };
+    })
+    .filter((item): item is BlogEditorialSectionImage => Boolean(item));
+}
+
+export function cleanEditorialSections(value: unknown): BlogEditorialSection[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      if (!item || typeof item !== "object") return null;
+      const row = item as Record<string, unknown>;
+      return {
+        id: cleanString(row.id) || newId(),
+        heading: cleanString(row.heading) || "Section",
+        guidance: typeof row.guidance === "string" ? row.guidance.trimEnd() : "",
+        body: typeof row.body === "string" ? row.body : "",
+        quote: typeof row.quote === "string" ? row.quote : "",
+        quoteAttribution: cleanString(row.quoteAttribution),
+        images: cleanEditorialSectionImages(row.images),
+        collapsed: row.collapsed === true,
+      } satisfies BlogEditorialSection;
+    })
+    .filter((item): item is BlogEditorialSection => Boolean(item));
+}
+
+/** True when a section has any publicly renderable content (never uses guidance). */
+export function editorialSectionHasPublicContent(section: BlogEditorialSection): boolean {
+  if (section.body.trim()) return true;
+  if (section.quote.trim()) return true;
+  if (section.images.some((img) => img.url.trim())) return true;
+  // Heading-only empty placeholders stay hidden
+  return false;
+}
+
+export function hasPublicEditorialSections(
+  sections: BlogEditorialSection[] | null | undefined
+): boolean {
+  if (!sections?.length) return false;
+  return sections.some(editorialSectionHasPublicContent);
+}
+
+/** Combined story content length for publish standards (body or editorial prose). */
+export function blogStoryContentLength(
+  post: Pick<BlogPost, "body" | "editorialSections">
+): number {
+  const bodyLen = post.body?.trim().length ?? 0;
+  if (bodyLen >= 40) return bodyLen;
+  let editorialLen = 0;
+  for (const section of post.editorialSections ?? []) {
+    // Images alone must not satisfy the body gate — require real prose/quote.
+    editorialLen += section.body.trim().length;
+    editorialLen += section.quote.trim().length;
+  }
+  return Math.max(bodyLen, editorialLen);
+}
+
+function cleanRelatedPostIds(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => (typeof item === "string" ? item.trim() : ""))
+    .filter(Boolean)
+    .slice(0, 24);
 }
 
 function cleanGalleryImages(value: unknown): BlogGalleryImage[] {
@@ -1007,6 +1130,7 @@ export function blankBlogPost(title = "Untitled post"): BlogPost {
     id: newId(),
     slug,
     title,
+    subtitle: "",
     excerpt: "",
     body: "",
     pullQuote: "",
@@ -1014,9 +1138,17 @@ export function blankBlogPost(title = "Untitled post"): BlogPost {
     photoCredits: "",
     coverImageUrl: "",
     coverImageAlt: "",
+    coverImageCaption: "",
     galleryImages: [],
     galleryBlocks: [],
     storyChapters: [],
+    editorialSections: [],
+    sourceTemplateId: "",
+    sourceTemplateKey: "",
+    collection: "",
+    references: "",
+    relatedPostIds: [],
+    ogImageUrl: "",
     beforeAfter: blankBeforeAfter(),
     caseStudy: blankCaseStudy(),
     videos: [],
@@ -1091,6 +1223,7 @@ export function normalizeBlogPost(input: unknown): BlogPost | null {
     id: cleanString(row.id) || newId(),
     slug,
     title,
+    subtitle: cleanString(row.subtitle),
     excerpt: cleanString(row.excerpt),
     body: cleanString(row.body),
     pullQuote: cleanString(row.pullQuote),
@@ -1098,9 +1231,17 @@ export function normalizeBlogPost(input: unknown): BlogPost | null {
     photoCredits: cleanString(row.photoCredits),
     coverImageUrl: cleanString(row.coverImageUrl),
     coverImageAlt: cleanString(row.coverImageAlt),
+    coverImageCaption: cleanString(row.coverImageCaption),
     galleryImages,
     galleryBlocks,
     storyChapters: cleanStoryChapters(row.storyChapters),
+    editorialSections: cleanEditorialSections(row.editorialSections),
+    sourceTemplateId: cleanString(row.sourceTemplateId),
+    sourceTemplateKey: cleanString(row.sourceTemplateKey),
+    collection: cleanString(row.collection),
+    references: typeof row.references === "string" ? row.references : cleanString(row.references),
+    relatedPostIds: cleanRelatedPostIds(row.relatedPostIds),
+    ogImageUrl: cleanString(row.ogImageUrl),
     beforeAfter: cleanBeforeAfter(row.beforeAfter),
     caseStudy,
     videos,

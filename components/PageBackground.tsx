@@ -38,6 +38,14 @@ type Props = {
   forceLocalBackground?: boolean;
 };
 
+/**
+ * Full-viewport page backdrop.
+ *
+ * Soft client navigations used to leave still images stuck at opacity-0: a cached
+ * image can finish loading before/around the effect that resets `ready`, so
+ * `onLoad` never sticks and the backdrop stays invisible until a hard refresh.
+ * Stills now render at full target opacity immediately (no onLoad gate).
+ */
 export default function PageBackground({
   media,
   poster,
@@ -47,16 +55,20 @@ export default function PageBackground({
   forceLocalBackground = false,
 }: Props) {
   const coexist = useSiteBackgroundCoexist();
-  const [ready, setReady] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
 
   const suppressMedia = !forceLocalBackground && coexist.suppressPageMedia;
   const src = suppressMedia ? "" : mediaUrl(media);
   const posterUrl = suppressMedia ? undefined : mediaUrl(poster) || undefined;
+  const wantsVideo = Boolean(src) && isVideoUrl(src);
+  const isVideo = wantsVideo && !videoFailed;
+  const stillSrc =
+    (!wantsVideo && src) || posterUrl || (videoFailed ? posterUrl : undefined) || "";
 
   useEffect(() => {
-    setReady(false);
     setVideoFailed(false);
+    setVideoReady(false);
   }, [src, posterUrl]);
 
   // When site Live video wins, do not paint an opaque layer over it.
@@ -74,16 +86,31 @@ export default function PageBackground({
     );
   }
 
-  const isVideo = isVideoUrl(src) && !videoFailed;
-  const stillSrc =
-    posterUrl || (!isVideoUrl(src) ? src : videoFailed ? posterUrl : undefined);
-
   return (
     <div
       className={`pointer-events-none fixed inset-0 z-[1] overflow-hidden ${className}`}
       aria-hidden
+      data-page-background={src}
     >
       <div className={`absolute inset-0 ${darkBaseClassName}`} />
+
+      {/* Still / poster: always visible. Never gate on onLoad (soft-nav cache race). */}
+      {stillSrc ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          key={`still-${stillSrc}`}
+          src={stillSrc}
+          alt=""
+          draggable={false}
+          loading="eager"
+          decoding="async"
+          fetchPriority="high"
+          className={`${mediaStyle} ${
+            isVideo && videoReady ? "opacity-0" : mediaOpacityClass
+          }`}
+        />
+      ) : null}
+
       {isVideo ? (
         <video
           key={src}
@@ -97,33 +124,17 @@ export default function PageBackground({
           onLoadedData={(e) => {
             e.currentTarget.muted = true;
             e.currentTarget.volume = 0;
-            setReady(true);
+            setVideoReady(true);
           }}
           onError={() => {
             setVideoFailed(true);
-            setReady(Boolean(posterUrl));
+            setVideoReady(false);
           }}
-          className={`${mediaStyle} ${ready ? mediaOpacityClass : "opacity-0"}`}
-        />
-      ) : stillSrc ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          key={stillSrc}
-          src={stillSrc}
-          alt=""
-          draggable={false}
-          loading="eager"
-          decoding="async"
-          fetchPriority="high"
-          onLoad={() => setReady(true)}
-          onError={() => setReady(true)}
-          className={`${mediaStyle} ${ready ? mediaOpacityClass : "opacity-0"}`}
+          className={`${mediaStyle} ${videoReady ? mediaOpacityClass : "opacity-0"}`}
         />
       ) : null}
-      <div
-        className="absolute inset-0 bg-[radial-gradient(circle_at_30%_15%,rgba(255,255,255,0.1),transparent_28%),linear-gradient(180deg,rgba(7,9,11,0.22),rgba(7,9,11,0.52))] transition-opacity duration-700"
-        style={{ opacity: ready ? 1 : 0.75 }}
-      />
+
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_15%,rgba(255,255,255,0.1),transparent_28%),linear-gradient(180deg,rgba(7,9,11,0.22),rgba(7,9,11,0.52))]" />
     </div>
   );
 }

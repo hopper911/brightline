@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ResolvedSiteBackgroundMedia } from "@/lib/site-background-videos";
 import { SiteBackgroundCoexistContext, type SiteBackgroundCoexistValue } from "./SiteBackgroundContext";
 
@@ -43,10 +43,20 @@ function SiteBackgroundMedia({ media }: { media: ResolvedSiteBackgroundMedia }) 
     return () => mq.removeEventListener("change", sync);
   }, []);
 
-  useEffect(() => {
+  const stillImgRef = useRef<HTMLImageElement | null>(null);
+
+  useLayoutEffect(() => {
     setReady(false);
     setVideoFailed(false);
   }, [src, poster]);
+
+  useLayoutEffect(() => {
+    if (useVideo) return;
+    const el = stillImgRef.current;
+    if (el && el.complete && el.naturalWidth > 0) {
+      setReady(true);
+    }
+  }, [src, poster, stillSrc, useVideo, videoFailed, reducedMotion]);
 
   useEffect(() => {
     const el = videoRef.current;
@@ -94,13 +104,22 @@ function SiteBackgroundMedia({ media }: { media: ResolvedSiteBackgroundMedia }) 
         // eslint-disable-next-line @next/next/no-img-element
         <img
           key={`still-${stillSrc}`}
+          ref={stillImgRef}
           src={stillSrc}
           alt=""
           draggable={false}
           loading="eager"
           decoding="async"
           fetchPriority="high"
-          className={`${mediaClass} ${ready && useVideo ? "opacity-0" : ready ? opacityClass : "opacity-0"}`}
+          onLoad={() => setReady(true)}
+          onError={() => setReady(true)}
+          className={`${mediaClass} ${
+            useVideo
+              ? ready
+                ? "opacity-0"
+                : opacityClass
+              : opacityClass
+          }`}
         />
       ) : null}
       {useVideo ? (

@@ -8,6 +8,8 @@ import {
 export type {
   BlogPostStatus,
   BlogGalleryImage,
+  BlogEditorialSection,
+  BlogEditorialSectionImage,
   BlogBeforeAfterPlacement,
   BlogBeforeAfter,
   BlogCaseStudySections,
@@ -75,6 +77,10 @@ export {
   normalizePosts,
   formatBlogDate,
   slugifyBlog,
+  cleanEditorialSections,
+  editorialSectionHasPublicContent,
+  hasPublicEditorialSections,
+  blogStoryContentLength,
 } from "@/lib/blog-post-model";
 
 const BLOG_POSTS_SETTING_KEY = "blog_posts:v1";

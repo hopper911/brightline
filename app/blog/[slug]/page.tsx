@@ -12,6 +12,7 @@ import {
   getPublishedBlogPostBySlug,
   getPublishedBlogPosts,
 } from "@/lib/blog-posts";
+import { resolveJournalArticleMediaUrl } from "@/lib/journal-media";
 import { pageKeyBlogPost } from "@/lib/page-backgrounds";
 import { cleanStoryChapters } from "@/lib/story-chapters";
 
@@ -30,6 +31,7 @@ export async function generateMetadata({
 
   const title = post.seoTitle || `${post.title} · ${BRAND.name}`;
   const description = post.seoDescription || post.excerpt || post.title;
+  const ogImage = post.ogImageUrl?.trim() || post.coverImageUrl?.trim() || "";
 
   return {
     title,
@@ -39,8 +41,8 @@ export async function generateMetadata({
       title,
       description,
       url: `/blog/${post.slug}`,
-      ...(post.coverImageUrl
-        ? { images: [{ url: post.coverImageUrl, alt: post.coverImageAlt || post.title }] }
+      ...(ogImage
+        ? { images: [{ url: ogImage, alt: post.coverImageAlt || post.title }] }
         : {}),
     },
   };
@@ -59,12 +61,18 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
   const previous = index > 0 ? allPosts[index - 1] : null;
   const next = index >= 0 && index < allPosts.length - 1 ? allPosts[index + 1] : null;
   const useStories = cleanStoryChapters(post.storyChapters).length > 0;
+  const related = (post.relatedPostIds || [])
+    .map((id) => allPosts.find((item) => item.id === id))
+    .filter((item): item is NonNullable<typeof item> => Boolean(item));
+  const ogImage = post.ogImageUrl?.trim() || post.coverImageUrl?.trim() || "";
 
   return (
     <>
       <AssignedPageBackground
         pageKey={pageKeyBlogPost(post.slug)}
-        fallbackMedia={post.coverImageUrl}
+        fallbackMedia={
+          resolveJournalArticleMediaUrl(post.coverImageUrl) || post.coverImageUrl
+        }
       />
       <article className="section-pad relative z-[2] mx-auto max-w-3xl px-6 lg:px-10">
         <script
@@ -79,7 +87,7 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
               dateModified: post.updatedAt,
               author: { "@type": "Organization", name: post.author || BRAND.name },
               publisher: { "@type": "Organization", name: BRAND.name, url: getUrl() },
-              ...(post.coverImageUrl ? { image: [post.coverImageUrl] } : {}),
+              ...(ogImage ? { image: [ogImage] } : {}),
               mainEntityOfPage: getUrl(`/blog/${post.slug}`),
             }),
           }}
@@ -95,10 +103,14 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
           <p className="mt-6 text-[0.65rem] uppercase tracking-[0.28em] text-white/50">
             {formatBlogDate(post.publishedAt ?? post.updatedAt)}
             {post.author ? ` · ${post.author}` : ""}
+            {post.collection?.trim() ? ` · ${post.collection.trim()}` : ""}
           </p>
           <h1 className="mt-4 font-display text-4xl leading-tight text-white md:text-5xl">
             {post.title}
           </h1>
+          {post.subtitle?.trim() ? (
+            <p className="mt-3 text-lg leading-snug text-white/65">{post.subtitle.trim()}</p>
+          ) : null}
           {post.excerpt ? (
             <p className="mt-5 text-lg leading-relaxed text-white/78">{post.excerpt}</p>
           ) : null}
@@ -110,6 +122,26 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
         </Reveal>
 
         <BlogArticleSections post={post} />
+
+        {related.length > 0 ? (
+          <Reveal className="mt-16" delay={0.08}>
+            <p className="text-[0.65rem] uppercase tracking-[0.28em] text-white/45">
+              Related articles
+            </p>
+            <ul className="mt-4 space-y-3">
+              {related.map((item) => (
+                <li key={item.id}>
+                  <Link
+                    href={`/blog/${item.slug}`}
+                    className="font-display text-lg text-white/90 hover:text-white"
+                  >
+                    {item.title}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Reveal>
+        ) : null}
 
         <BlogPostFooter tags={post.tags} previous={previous} next={next} />
       </article>

@@ -21,9 +21,20 @@ import BlogTravelPanel from "@/components/blog/BlogTravelPanel";
 import BlogVideosEditor from "@/components/blog/BlogVideosEditor";
 import BlogSectionOrderEditor from "@/components/blog/BlogSectionOrderEditor";
 import GoogleReviewImportPanel from "@/components/blog/GoogleReviewImportPanel";
+import BlogTemplatePicker from "@/components/admin/BlogTemplatePicker";
+import EditorialSectionsEditor, {
+  appendEditorialSectionImage,
+} from "@/components/admin/EditorialSectionsEditor";
 import GalleryBlocksEditor from "@/components/admin/GalleryBlocksEditor";
 import StoryChaptersEditor from "@/components/admin/StoryChaptersEditor";
 import type { BlogAssistAction, BlogSuggestResult, BlogFormatResult } from "@/lib/ai/generateBlogPostAssist";
+import {
+  blankTemplateStore,
+  createBlogPostFromPreset,
+  createBlogPostFromTemplate,
+  type BlogArticleStarterPreset,
+  type BlogArticleTemplate,
+} from "@/lib/blog-article-templates";
 import { isImportedJournalSlug } from "@/lib/blog-imported";
 import { fetchVisionAltText, mapWithConcurrency } from "@/lib/blog-image-alt";
 import { evaluateBlogPublishStandards } from "@/lib/blog-publish-standards";
@@ -145,8 +156,20 @@ export default function BlogAdminClient({
   const [aiError, setAiError] = useState("");
   const [suggestions, setSuggestions] = useState<BlogSuggestResult | null>(null);
   const [r2Target, setR2Target] = useState<
-    "cover" | "gallery" | "before" | "after" | "videoPoster" | "googleReviewLibrary" | null
+    | "cover"
+    | "gallery"
+    | "before"
+    | "after"
+    | "videoPoster"
+    | "googleReviewLibrary"
+    | "editorialSection"
+    | "ogImage"
+    | null
   >(null);
+  const [editorialSectionImageTargetId, setEditorialSectionImageTargetId] = useState<string | null>(
+    null
+  );
+  const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
   const googleReviewPhotoPickerRef = useRef<((urls: string[]) => void) | null>(null);
   const [altScanning, setAltScanning] = useState<{
     type: "cover" | "gallery" | "before" | "after";
@@ -222,12 +245,41 @@ export default function BlogAdminClient({
     setDirty();
   }
 
-  function addPost() {
-    const post = blankBlogPost("New blog post");
+  function openTemplatePicker() {
+    setTemplatePickerOpen(true);
+  }
+
+  function insertDraft(post: BlogPost) {
     setPosts((current) => [post, ...current]);
     setSelectedId(post.id);
+    setSelectionMode("local");
+    setSelectedSharedId(null);
+    setFormatFilter("journal");
     setSuggestions(null);
     setDirty();
+  }
+
+  function addPostFromTemplate(template: BlogArticleTemplate, title: string) {
+    if (template.key === "E01" || template.sections.length === 0) {
+      const post = blankBlogPost(title || "New blog post");
+      post.sourceTemplateId = template.id;
+      post.sourceTemplateKey = template.key;
+      insertDraft(post);
+      return;
+    }
+    insertDraft(createBlogPostFromTemplate({ template, title }));
+  }
+
+  function addPostFromPreset(
+    preset: BlogArticleStarterPreset,
+    store: ReturnType<typeof blankTemplateStore>
+  ) {
+    const post = createBlogPostFromPreset(store, preset);
+    if (!post) {
+      insertDraft(blankBlogPost(preset.title));
+      return;
+    }
+    insertDraft(post);
   }
 
   function addTravelPost() {
@@ -1135,6 +1187,28 @@ export default function BlogAdminClient({
       return;
     }
 
+    if (r2Target === "editorialSection" && editorialSectionImageTargetId) {
+      const url = urls[0] ?? "";
+      if (url) {
+        patchPostById(postId, {
+          editorialSections: appendEditorialSectionImage(
+            postSnapshot.editorialSections ?? [],
+            editorialSectionImageTargetId,
+            url
+          ),
+        });
+      }
+      setEditorialSectionImageTargetId(null);
+      setR2Target(null);
+      return;
+    }
+
+    if (r2Target === "ogImage") {
+      patchPostById(postId, { ogImageUrl: urls[0] ?? "" });
+      setR2Target(null);
+      return;
+    }
+
     const coverUrl = urls[0] ?? "";
     patchPostById(postId, { coverImageUrl: coverUrl, coverImageAlt: "" });
     setR2Target(null);
@@ -1167,12 +1241,22 @@ export default function BlogAdminClient({
     });
   }
 
+  const templatePicker = (
+    <BlogTemplatePicker
+      open={templatePickerOpen}
+      onClose={() => setTemplatePickerOpen(false)}
+      onSelectTemplate={addPostFromTemplate}
+      onSelectPreset={addPostFromPreset}
+    />
+  );
+
   if (!selected && sharedHubBlogs.length === 0) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-16 text-center text-white/70">
+        {templatePicker}
         <p className="font-display text-3xl text-white">Your journal starts here</p>
         <p className="mt-3 text-sm">Create your first blog post — it stays private as a draft until you publish.</p>
-        <button type="button" className="btn btn-primary mt-8" onClick={addPost}>
+        <button type="button" className="btn btn-primary mt-8" onClick={openTemplatePicker}>
           New journal post
         </button>
         <button type="button" className="btn btn-ghost mt-4" onClick={addTravelPost}>
@@ -1184,9 +1268,13 @@ export default function BlogAdminClient({
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-16">
+      {templatePicker}
       <R2BrowserModal
         isOpen={r2Target !== null && Boolean(selected)}
-        onClose={() => setR2Target(null)}
+        onClose={() => {
+          setR2Target(null);
+          setEditorialSectionImageTargetId(null);
+        }}
         onAddKeys={useR2Keys}
         mode={r2Target === "gallery" || r2Target === "googleReviewLibrary" ? "multiple" : "single"}
         mediaRoot="portfolio"
@@ -1233,9 +1321,12 @@ export default function BlogAdminClient({
           <button type="button" className="btn btn-ghost" onClick={addTravelPost}>
             New travel
           </button>
-          <button type="button" className="btn btn-ghost" onClick={addPost}>
+          <button type="button" className="btn btn-ghost" onClick={openTemplatePicker}>
             New journal
           </button>
+          <Link href="/admin/blog/templates" className="btn btn-ghost">
+            Templates
+          </Link>
           {!viewingShared ? (
             <button
               type="button"
@@ -1678,56 +1769,71 @@ export default function BlogAdminClient({
               </div>
             ) : null}
 
-            <div className="grid gap-5 sm:grid-cols-2">
-              <div className="sm:col-span-2">
-                <EditorField
-                  label="Title"
-                  onRegenerate={regenerate("title")}
-                  aiLoading={isAiBusy("title")}
-                  aiDisabled={aiLoading !== null}
-                >
+            <details open className="rounded-xl border border-white/10 bg-black/20 p-4">
+              <summary className="cursor-pointer text-xs uppercase tracking-[0.22em] text-white/55">
+                1. General information
+              </summary>
+              <div className="mt-4 grid gap-5 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <EditorField
+                    label="Title"
+                    onRegenerate={regenerate("title")}
+                    aiLoading={isAiBusy("title")}
+                    aiDisabled={aiLoading !== null}
+                  >
+                    <input
+                      value={selected.title}
+                      onChange={(event) => updateSelected({ title: event.target.value })}
+                      className={INPUT_CLASS}
+                    />
+                  </EditorField>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <EditorField label="Subtitle" hint="Optional secondary line under the title.">
+                    <input
+                      value={selected.subtitle || ""}
+                      onChange={(event) => updateSelected({ subtitle: event.target.value })}
+                      className={INPUT_CLASS}
+                    />
+                  </EditorField>
+                </div>
+
+                <EditorField label="URL slug" hint="Edit independently from the title. Change carefully if the post is already live.">
                   <input
-                    value={selected.title}
-                    onChange={(event) => updateSelected({ title: event.target.value })}
+                    value={selected.slug}
+                    onChange={(event) => updateSelected({ slug: slugifyBlog(event.target.value) })}
+                    className={`${INPUT_CLASS} font-mono`}
+                  />
+                </EditorField>
+
+                <EditorField label="Author">
+                  <input
+                    value={selected.author}
+                    onChange={(event) => updateSelected({ author: event.target.value })}
                     className={INPUT_CLASS}
                   />
                 </EditorField>
+
+                <div className="sm:col-span-2">
+                  <EditorField
+                    label="Excerpt"
+                    hint="Short summary for the blog index card."
+                    onRegenerate={regenerate("excerpt")}
+                    aiLoading={isAiBusy("excerpt")}
+                    aiDisabled={aiLoading !== null}
+                  >
+                    <textarea
+                      value={selected.excerpt}
+                      onChange={(event) => updateSelected({ excerpt: event.target.value })}
+                      rows={2}
+                      placeholder="Short summary for the blog index card"
+                      className={INPUT_CLASS}
+                    />
+                  </EditorField>
+                </div>
               </div>
-
-              <EditorField label="URL slug" hint="Edit independently from the title. Change carefully if the post is already live.">
-                <input
-                  value={selected.slug}
-                  onChange={(event) => updateSelected({ slug: slugifyBlog(event.target.value) })}
-                  className={`${INPUT_CLASS} font-mono`}
-                />
-              </EditorField>
-
-              <EditorField label="Author">
-                <input
-                  value={selected.author}
-                  onChange={(event) => updateSelected({ author: event.target.value })}
-                  className={INPUT_CLASS}
-                />
-              </EditorField>
-
-              <div className="sm:col-span-2">
-                <EditorField
-                  label="Excerpt"
-                  hint="Short summary for the blog index card."
-                  onRegenerate={regenerate("excerpt")}
-                  aiLoading={isAiBusy("excerpt")}
-                  aiDisabled={aiLoading !== null}
-                >
-                  <textarea
-                    value={selected.excerpt}
-                    onChange={(event) => updateSelected({ excerpt: event.target.value })}
-                    rows={2}
-                    placeholder="Short summary for the blog index card"
-                    className={INPUT_CLASS}
-                  />
-                </EditorField>
-              </div>
-            </div>
+            </details>
 
             <EditorField
               label="Pull quote"
@@ -1761,6 +1867,57 @@ export default function BlogAdminClient({
               />
             </EditorField>
 
+            {(selected.editorialSections?.length ?? 0) > 0 ||
+            selected.sourceTemplateKey ? (
+              <div className="rounded-2xl border border-white/10 bg-black/25 p-5">
+                {selected.sourceTemplateKey ? (
+                  <p className="mb-3 text-[0.65rem] uppercase tracking-[0.16em] text-white/40">
+                    From template {selected.sourceTemplateKey}
+                    {selected.collection ? ` · ${selected.collection}` : ""}
+                  </p>
+                ) : null}
+                <EditorialSectionsEditor
+                  sections={selected.editorialSections ?? []}
+                  onChange={(next) => updateSelected({ editorialSections: next })}
+                  onRequestSectionImage={(sectionId) => {
+                    setEditorialSectionImageTargetId(sectionId);
+                    setR2Target("editorialSection");
+                  }}
+                  tone="dark"
+                />
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-white/15 bg-black/15 px-4 py-3">
+                <p className="text-sm text-white/60">Editorial sections</p>
+                <p className="mt-1 text-xs text-white/45">
+                  This draft has no template sections. Use New journal to start from a template, or
+                  add sections manually.
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-ghost mt-3 text-xs"
+                  onClick={() =>
+                    updateSelected({
+                      editorialSections: [
+                        {
+                          id: `es_${Date.now().toString(36)}`,
+                          heading: "Introduction",
+                          guidance: "",
+                          body: "",
+                          quote: "",
+                          quoteAttribution: "",
+                          images: [],
+                          collapsed: false,
+                        },
+                      ],
+                    })
+                  }
+                >
+                  + Add editorial section
+                </button>
+              </div>
+            )}
+
             <div>
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -1768,7 +1925,9 @@ export default function BlogAdminClient({
                   <p className="mt-0.5 text-xs text-white/45">
                     {selected.format === "travel"
                       ? "Narrative of the trip. Use Travel details above for destination, itinerary, tips, and packing."
-                      : "Optional freeform text. Prefer case-study sections below when the post is a project write-up."}
+                      : (selected.editorialSections?.length ?? 0) > 0
+                        ? "Optional freeform text in addition to editorial sections above."
+                        : "Optional freeform text. Prefer case-study sections below when the post is a project write-up."}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -2136,47 +2295,77 @@ export default function BlogAdminClient({
               })()}
             </div>
 
-            <EditorField
-              label="Tags"
-              hint="Comma-separated topics."
-              onRegenerate={regenerate("tags")}
-              aiLoading={isAiBusy("tags")}
-              aiDisabled={aiLoading !== null}
-            >
-              <input
-                value={tagsToString(selected.tags)}
-                onChange={(event) => updateSelected({ tags: tagsFromString(event.target.value) })}
-                placeholder="production, architecture, delivery"
-                className={INPUT_CLASS}
-              />
-            </EditorField>
+            <details className="rounded-xl border border-white/10 bg-black/20 p-4">
+              <summary className="cursor-pointer text-xs uppercase tracking-[0.22em] text-white/55">
+                3. Classification
+              </summary>
+              <div className="mt-4 space-y-4">
+                <EditorField
+                  label="Tags"
+                  hint="Comma-separated topics."
+                  onRegenerate={regenerate("tags")}
+                  aiLoading={isAiBusy("tags")}
+                  aiDisabled={aiLoading !== null}
+                >
+                  <input
+                    value={tagsToString(selected.tags)}
+                    onChange={(event) => updateSelected({ tags: tagsFromString(event.target.value) })}
+                    placeholder="production, architecture, delivery"
+                    className={INPUT_CLASS}
+                  />
+                </EditorField>
+                <EditorField label="Collection / series" hint="Optional editorial series label.">
+                  <input
+                    value={selected.collection || ""}
+                    onChange={(event) => updateSelected({ collection: event.target.value })}
+                    placeholder="Systems of Clarity"
+                    className={INPUT_CLASS}
+                  />
+                </EditorField>
+              </div>
+            </details>
 
-            <div className="grid gap-5 sm:grid-cols-2">
-              <EditorField label="Cover image URL" hint="Choose from R2 or paste a URL.">
-                <input
-                  value={selected.coverImageUrl}
-                  onChange={(event) => updateSelected({ coverImageUrl: event.target.value })}
-                  className={MONO_INPUT_CLASS}
-                />
-                <button type="button" className="mt-2 text-xs uppercase tracking-[0.18em] text-white/55 underline" onClick={() => setR2Target("cover")}>
-                  Choose from R2
-                </button>
-              </EditorField>
+            <details open className="rounded-xl border border-white/10 bg-black/20 p-4">
+              <summary className="cursor-pointer text-xs uppercase tracking-[0.22em] text-white/55">
+                2. Media
+              </summary>
+              <div className="mt-4 grid gap-5 sm:grid-cols-2">
+                <EditorField label="Cover image URL" hint="Choose from R2 or paste a URL.">
+                  <input
+                    value={selected.coverImageUrl}
+                    onChange={(event) => updateSelected({ coverImageUrl: event.target.value })}
+                    className={MONO_INPUT_CLASS}
+                  />
+                  <button type="button" className="mt-2 text-xs uppercase tracking-[0.18em] text-white/55 underline" onClick={() => setR2Target("cover")}>
+                    Choose from R2
+                  </button>
+                </EditorField>
 
-              <EditorField
-                label="Cover image alt"
-                hint="Auto-generated when you add a cover from R2."
-                onRegenerate={() => void scanCoverAlt()}
-                aiLoading={isAiBusy("coverAlt") || altScanning?.type === "cover"}
-                aiDisabled={aiLoading !== null || altScanning !== null}
-              >
-                <input
-                  value={selected.coverImageAlt}
-                  onChange={(event) => updateSelected({ coverImageAlt: event.target.value })}
-                  className={INPUT_CLASS}
-                />
-              </EditorField>
-            </div>
+                <EditorField
+                  label="Cover image alt"
+                  hint="Auto-generated when you add a cover from R2."
+                  onRegenerate={() => void scanCoverAlt()}
+                  aiLoading={isAiBusy("coverAlt") || altScanning?.type === "cover"}
+                  aiDisabled={aiLoading !== null || altScanning !== null}
+                >
+                  <input
+                    value={selected.coverImageAlt}
+                    onChange={(event) => updateSelected({ coverImageAlt: event.target.value })}
+                    className={INPUT_CLASS}
+                  />
+                </EditorField>
+
+                <div className="sm:col-span-2">
+                  <EditorField label="Cover image caption">
+                    <input
+                      value={selected.coverImageCaption || ""}
+                      onChange={(event) => updateSelected({ coverImageCaption: event.target.value })}
+                      className={INPUT_CLASS}
+                    />
+                  </EditorField>
+                </div>
+              </div>
+            </details>
 
             <GoogleReviewImportPanel
               post={selected}
@@ -2480,33 +2669,114 @@ export default function BlogAdminClient({
               })()}
             </div>
 
-            <div className="grid gap-5 sm:grid-cols-2 border-t border-white/10 pt-5">
-              <EditorField
-                label="SEO title"
-                onRegenerate={regenerate("seoTitle")}
-                aiLoading={isAiBusy("seoTitle")}
-                aiDisabled={aiLoading !== null}
-              >
-                <input
-                  value={selected.seoTitle}
-                  onChange={(event) => updateSelected({ seoTitle: event.target.value })}
-                  className={INPUT_CLASS}
-                />
-              </EditorField>
+            <details className="rounded-xl border border-white/10 bg-black/20 p-4">
+              <summary className="cursor-pointer text-xs uppercase tracking-[0.22em] text-white/55">
+                4. Related content
+              </summary>
+              <div className="mt-4 space-y-4">
+                <EditorField
+                  label="Related articles"
+                  hint="Comma-separated local post IDs (from the list). Published posts link in the footer."
+                >
+                  <input
+                    value={(selected.relatedPostIds || []).join(", ")}
+                    onChange={(event) =>
+                      updateSelected({
+                        relatedPostIds: event.target.value
+                          .split(",")
+                          .map((id) => id.trim())
+                          .filter(Boolean)
+                          .slice(0, 24),
+                      })
+                    }
+                    placeholder="post_…"
+                    className={`${INPUT_CLASS} font-mono text-xs`}
+                  />
+                </EditorField>
+                <p className="text-xs text-white/40">
+                  Related Work remains in Distribution / Linked work above.
+                </p>
+              </div>
+            </details>
 
-              <EditorField
-                label="SEO description"
-                onRegenerate={regenerate("seoDescription")}
-                aiLoading={isAiBusy("seoDescription")}
-                aiDisabled={aiLoading !== null}
-              >
-                <input
-                  value={selected.seoDescription}
-                  onChange={(event) => updateSelected({ seoDescription: event.target.value })}
-                  className={INPUT_CLASS}
-                />
-              </EditorField>
-            </div>
+            <details className="rounded-xl border border-white/10 bg-black/20 p-4">
+              <summary className="cursor-pointer text-xs uppercase tracking-[0.22em] text-white/55">
+                5. References
+              </summary>
+              <div className="mt-4">
+                <EditorField label="References" hint="Plain text — one reference per line.">
+                  <textarea
+                    value={selected.references || ""}
+                    onChange={(event) => updateSelected({ references: event.target.value })}
+                    rows={4}
+                    className={INPUT_CLASS}
+                  />
+                </EditorField>
+              </div>
+            </details>
+
+            <details className="rounded-xl border border-white/10 bg-black/20 p-4">
+              <summary className="cursor-pointer text-xs uppercase tracking-[0.22em] text-white/55">
+                6. SEO &amp; social
+              </summary>
+              <div className="mt-4 grid gap-5 sm:grid-cols-2">
+                <EditorField
+                  label="SEO title"
+                  onRegenerate={regenerate("seoTitle")}
+                  aiLoading={isAiBusy("seoTitle")}
+                  aiDisabled={aiLoading !== null}
+                >
+                  <input
+                    value={selected.seoTitle}
+                    onChange={(event) => updateSelected({ seoTitle: event.target.value })}
+                    className={INPUT_CLASS}
+                  />
+                </EditorField>
+
+                <EditorField
+                  label="SEO description"
+                  onRegenerate={regenerate("seoDescription")}
+                  aiLoading={isAiBusy("seoDescription")}
+                  aiDisabled={aiLoading !== null}
+                >
+                  <input
+                    value={selected.seoDescription}
+                    onChange={(event) => updateSelected({ seoDescription: event.target.value })}
+                    className={INPUT_CLASS}
+                  />
+                </EditorField>
+
+                <div className="sm:col-span-2">
+                  <EditorField
+                    label="Social sharing image"
+                    hint="Optional OG image override. Empty uses the cover image."
+                  >
+                    <input
+                      value={selected.ogImageUrl || ""}
+                      onChange={(event) => updateSelected({ ogImageUrl: event.target.value })}
+                      className={MONO_INPUT_CLASS}
+                    />
+                    <button
+                      type="button"
+                      className="mt-2 text-xs uppercase tracking-[0.18em] text-white/55 underline"
+                      onClick={() => setR2Target("ogImage")}
+                    >
+                      Choose from R2
+                    </button>
+                  </EditorField>
+                </div>
+              </div>
+            </details>
+
+            <details className="rounded-xl border border-white/10 bg-black/20 p-4">
+              <summary className="cursor-pointer text-xs uppercase tracking-[0.22em] text-white/55">
+                7. Publication settings
+              </summary>
+              <p className="mt-3 text-xs text-white/45">
+                Draft / Publish controls and distribution flags live in the Visibility and Distribution
+                panels at the top of this editor. Save changes to persist.
+              </p>
+            </details>
 
             <div className="flex justify-end border-t border-white/10 pt-4">
               <button type="button" className="text-xs text-red-300/80 underline hover:text-red-200" onClick={deletePost}>

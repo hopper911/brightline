@@ -49,6 +49,22 @@ export async function PATCH(req: Request) {
         : input;
 
     const normalized = normalizePosts(postsInput);
+
+    // Guard against accidental full wipe (empty client payload / race).
+    if (normalized.length === 0) {
+      const existing = await getBlogPosts();
+      if (existing.length > 0) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              "Refusing to save an empty blog library while existing posts are present. Reload and try again.",
+          },
+          { status: 400 }
+        );
+      }
+    }
+
     const publishBlocks = normalized
       .filter((post) => post.status === "PUBLISHED")
       .map((post) => ({ post, standards: evaluateBlogPublishStandards(post) }))

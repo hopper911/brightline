@@ -13,6 +13,7 @@ import {
   getPublishedBlogPostBySlug,
   getPublishedTravelPosts,
 } from "@/lib/blog-posts";
+import { resolveJournalArticleMediaUrl } from "@/lib/journal-media";
 import { pageKeyTravelPost } from "@/lib/page-backgrounds";
 import { cleanStoryChapters } from "@/lib/story-chapters";
 
@@ -80,7 +81,9 @@ export default async function TravelPostPage({ params }: { params: Promise<{ slu
     <>
       <AssignedPageBackground
         pageKey={pageKeyTravelPost(post.slug)}
-        fallbackMedia={post.coverImageUrl}
+        fallbackMedia={
+          resolveJournalArticleMediaUrl(post.coverImageUrl) || post.coverImageUrl
+        }
       />
       <article className="section-pad relative z-[2] mx-auto max-w-3xl px-6 lg:px-10">
         <script

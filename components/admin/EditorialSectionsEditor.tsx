@@ -7,6 +7,10 @@ type Props = {
   sections: BlogEditorialSection[];
   onChange: (sections: BlogEditorialSection[]) => void;
   onRequestSectionImage: (sectionId: string) => void;
+  /** Generate body prose for one section (✦ AI). */
+  onGenerateSection?: (sectionId: string) => void;
+  aiBusySectionId?: string | null;
+  aiDisabled?: boolean;
   tone?: "light" | "dark";
 };
 
@@ -18,6 +22,9 @@ export default function EditorialSectionsEditor({
   sections,
   onChange,
   onRequestSectionImage,
+  onGenerateSection,
+  aiBusySectionId = null,
+  aiDisabled = false,
   tone = "dark",
 }: Props) {
   const border = tone === "light" ? "border-black/10" : "border-white/10";
@@ -174,7 +181,20 @@ export default function EditorialSectionsEditor({
               </div>
 
               <div>
-                <p className={`mb-1 text-xs ${muted}`}>Body</p>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <p className={`text-xs ${muted}`}>Body</p>
+                  {onGenerateSection ? (
+                    <button
+                      type="button"
+                      disabled={aiDisabled}
+                      onClick={() => onGenerateSection(section.id)}
+                      className="shrink-0 rounded-lg border border-violet-400/25 bg-violet-400/10 px-2.5 py-1 text-[0.62rem] font-medium uppercase tracking-[0.14em] text-violet-200 transition hover:border-violet-400/45 hover:bg-violet-400/15 disabled:opacity-40"
+                      title="Generate this section with AI"
+                    >
+                      {aiBusySectionId === section.id ? "…" : "✦ AI"}
+                    </button>
+                  ) : null}
+                </div>
                 <textarea
                   value={section.body}
                   onChange={(e) => updateSection(section.id, { body: e.target.value })}

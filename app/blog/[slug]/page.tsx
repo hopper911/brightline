@@ -12,6 +12,10 @@ import {
   getPublishedBlogPostBySlug,
   getPublishedBlogPosts,
 } from "@/lib/blog-posts";
+import {
+  estimateBlogReadingMinutes,
+  formatBlogReadingTime,
+} from "@/lib/blog-reading-time";
 import { resolveJournalArticleMediaUrl } from "@/lib/journal-media";
 import { pageKeyBlogPost } from "@/lib/page-backgrounds";
 import { cleanStoryChapters } from "@/lib/story-chapters";
@@ -65,6 +69,7 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
     .map((id) => allPosts.find((item) => item.id === id))
     .filter((item): item is NonNullable<typeof item> => Boolean(item));
   const ogImage = post.ogImageUrl?.trim() || post.coverImageUrl?.trim() || "";
+  const readingLabel = formatBlogReadingTime(estimateBlogReadingMinutes(post));
 
   return (
     <>
@@ -104,6 +109,7 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
             {formatBlogDate(post.publishedAt ?? post.updatedAt)}
             {post.author ? ` · ${post.author}` : ""}
             {post.collection?.trim() ? ` · ${post.collection.trim()}` : ""}
+            {readingLabel ? ` · ${readingLabel}` : ""}
           </p>
           <h1 className="mt-4 font-display text-4xl leading-tight text-white md:text-5xl">
             {post.title}

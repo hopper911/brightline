@@ -3,6 +3,10 @@ import { notFound, redirect } from "next/navigation";
 import BlogArticleSections from "@/components/blog/BlogArticleSections";
 import { hasAdminAccess } from "@/lib/admin-auth";
 import { blankTravel, formatBlogDate, getBlogPostById } from "@/lib/blog-posts";
+import {
+  estimateBlogReadingMinutes,
+  formatBlogReadingTime,
+} from "@/lib/blog-reading-time";
 import { cleanStoryChapters } from "@/lib/story-chapters";
 
 export const dynamic = "force-dynamic";
@@ -33,14 +37,21 @@ export default async function AdminBlogPreviewPage({
         : `/blog/${post.slug}`
       : null;
 
+  const readingLabel = formatBlogReadingTime(estimateBlogReadingMinutes(post));
   const metaBits =
     post.format === "travel"
       ? [
           travel.destination,
           travel.region,
           travel.datesLabel || formatBlogDate(post.publishedAt ?? post.updatedAt),
+          readingLabel,
         ].filter(Boolean)
-      : [formatBlogDate(post.publishedAt ?? post.updatedAt), post.author].filter(Boolean);
+      : [
+          formatBlogDate(post.publishedAt ?? post.updatedAt),
+          post.author,
+          post.collection?.trim() || "",
+          readingLabel,
+        ].filter(Boolean);
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-10">

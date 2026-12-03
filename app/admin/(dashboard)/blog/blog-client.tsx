@@ -38,6 +38,10 @@ import {
 import { isImportedJournalSlug } from "@/lib/blog-imported";
 import { fetchVisionAltText, mapWithConcurrency } from "@/lib/blog-image-alt";
 import { evaluateBlogPublishStandards } from "@/lib/blog-publish-standards";
+import {
+  estimateBlogReadingMinutes,
+  formatBlogReadingTime,
+} from "@/lib/blog-reading-time";
 import type { HubSharedBlogEntry } from "@/lib/dual-brand/studio-hub";
 import { pollPlatformJobsUntilDone } from "@/lib/admin/poll-platform-job";
 import { getPublicR2Url } from "@/lib/r2";
@@ -190,6 +194,24 @@ export default function BlogAdminClient({
     () => (selected ? evaluateBlogPublishStandards(selected) : null),
     [selected]
   );
+
+  const readingLabel = useMemo(
+    () => (selected ? formatBlogReadingTime(estimateBlogReadingMinutes(selected)) : ""),
+    [selected]
+  );
+
+  const relatedArticleOptions = useMemo(() => {
+    if (!selected) return [];
+    return posts
+      .filter((post) => post.id !== selected.id)
+      .map((post) => ({
+        id: post.id,
+        title: post.title?.trim() || "Untitled",
+        slug: post.slug,
+        status: post.status,
+        format: post.format || "journal",
+      }));
+  }, [posts, selected]);
 
   const selectedShared = useMemo(
     () => sharedHubBlogs.find((e) => e.journalId === selectedSharedId) ?? null,
@@ -438,11 +460,21 @@ export default function BlogAdminClient({
 
   async function runAssist(
     action: BlogAssistAction,
-    options?: { post?: BlogPost; replaceBody?: boolean; itineraryDayIndex?: number }
+    options?: {
+      post?: BlogPost;
+      replaceBody?: boolean;
+      itineraryDayIndex?: number;
+      editorialSectionId?: string;
+    }
   ) {
     const target = options?.post ?? selected;
     if (!target) return;
     const dayIndex = options?.itineraryDayIndex ?? travelAiDayIndex;
+    const editorialSectionId = options?.editorialSectionId;
+    const editorialSection =
+      editorialSectionId != null
+        ? (target.editorialSections ?? []).find((section) => section.id === editorialSectionId)
+        : undefined;
 
     if (target.id !== selected?.id) {
       setSelectedId(target.id);
@@ -477,7 +509,26 @@ export default function BlogAdminClient({
       }
     }
 
-    setAiLoading(`${target.id}:${action}`);
+    if (action === "editorialSection") {
+      if (!editorialSectionId || !editorialSection) {
+        setAiError("Select a section to generate.");
+        return;
+      }
+      if (
+        editorialSection.body.trim() &&
+        !window.confirm(
+          `Replace the “${editorialSection.heading || "section"}” body with an AI draft?`
+        )
+      ) {
+        return;
+      }
+    }
+
+    setAiLoading(
+      action === "editorialSection" && editorialSectionId
+        ? `${target.id}:editorialSection:${editorialSectionId}`
+        : `${target.id}:${action}`
+    );
     setAiError("");
     if (action !== "suggest") setSuggestions(null);
 
@@ -522,6 +573,18 @@ export default function BlogAdminClient({
             keyTakeaways: target.keyTakeaways,
             photoCredits: target.photoCredits,
             format: target.format || "journal",
+            editorialSection: editorialSection
+              ? {
+                  heading: editorialSection.heading,
+                  guidance: editorialSection.guidance,
+                  body: editorialSection.body,
+                  quote: editorialSection.quote,
+                  siblingHeadings: (target.editorialSections ?? [])
+                    .filter((section) => section.id !== editorialSection.id)
+                    .map((section) => section.heading)
+                    .filter(Boolean),
+                }
+              : undefined,
           },
           itineraryDayIndex: dayIndex ?? undefined,
         }),
@@ -545,6 +608,8 @@ export default function BlogAdminClient({
             caseVideoPrompt?: string;
             travelHighlights?: string;
             travelTips?: string;
+            editorialSectionBody?: string;
+            editorialSectionQuote?: string;
             travelWhereStayed?: string;
             travelPacking?: string;
             travelCameraKit?: string;
@@ -741,6 +806,25 @@ export default function BlogAdminClient({
             : day
         );
         patchSelected({ travel: { ...current, itinerary } });
+      } else if (
+        action === "editorialSection" &&
+        editorialSectionId &&
+        result.editorialSectionBody
+      ) {
+        patchSelected({
+          editorialSections: (target.editorialSections ?? []).map((section) =>
+            section.id !== editorialSectionId
+              ? section
+              : {
+                  ...section,
+                  body: result.editorialSectionBody || section.body,
+                  ...(result.editorialSectionQuote && !section.quote.trim()
+                    ? { quote: result.editorialSectionQuote }
+                    : {}),
+                  collapsed: false,
+                }
+          ),
+        });
       } else if (action === "format") {
         patchSelected({
           ...(result.title ? { title: result.title } : {}),
@@ -1563,6 +1647,7 @@ export default function BlogAdminClient({
                     : selected.format === "travel"
                       ? "This travel story is live on /travel."
                       : "This post is live on the public journal."}
+                  {readingLabel ? ` · ${readingLabel}` : ""}
                 </p>
               </div>
               <div className="flex gap-2">
@@ -1883,6 +1968,15 @@ export default function BlogAdminClient({
                     setEditorialSectionImageTargetId(sectionId);
                     setR2Target("editorialSection");
                   }}
+                  onGenerateSection={(sectionId) => {
+                    void runAssist("editorialSection", { editorialSectionId: sectionId });
+                  }}
+                  aiBusySectionId={
+                    aiLoading?.startsWith(`${selected.id}:editorialSection:`)
+                      ? aiLoading.slice(`${selected.id}:editorialSection:`.length)
+                      : null
+                  }
+                  aiDisabled={aiLoading !== null}
                   tone="dark"
                 />
               </div>
@@ -2676,22 +2770,81 @@ export default function BlogAdminClient({
               <div className="mt-4 space-y-4">
                 <EditorField
                   label="Related articles"
-                  hint="Comma-separated local post IDs (from the list). Published posts link in the footer."
+                  hint="Select other journal/travel drafts. Published matches appear on the public article."
                 >
-                  <input
-                    value={(selected.relatedPostIds || []).join(", ")}
-                    onChange={(event) =>
-                      updateSelected({
-                        relatedPostIds: event.target.value
-                          .split(",")
-                          .map((id) => id.trim())
-                          .filter(Boolean)
-                          .slice(0, 24),
+                  {(selected.relatedPostIds || []).length > 0 ? (
+                    <ul className="mb-3 flex flex-wrap gap-2">
+                      {(selected.relatedPostIds || []).map((id) => {
+                        const match = relatedArticleOptions.find((item) => item.id === id);
+                        const label = match
+                          ? match.title
+                          : posts.find((p) => p.id === id)?.title?.trim() || id;
+                        return (
+                          <li key={id}>
+                            <button
+                              type="button"
+                              className="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs text-white/80 hover:border-white/35"
+                              onClick={() =>
+                                updateSelected({
+                                  relatedPostIds: (selected.relatedPostIds || []).filter(
+                                    (item) => item !== id
+                                  ),
+                                })
+                              }
+                              title="Remove"
+                            >
+                              {label} ×
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <p className="mb-3 text-xs text-white/40">No related articles selected.</p>
+                  )}
+                  <div className="max-h-56 space-y-1 overflow-y-auto rounded-xl border border-white/10 bg-black/30 p-2">
+                    {relatedArticleOptions.length === 0 ? (
+                      <p className="px-2 py-3 text-xs text-white/45">
+                        No other posts available yet.
+                      </p>
+                    ) : (
+                      relatedArticleOptions.map((option) => {
+                        const checked = (selected.relatedPostIds || []).includes(option.id);
+                        const atLimit =
+                          !checked && (selected.relatedPostIds || []).length >= 24;
+                        return (
+                          <label
+                            key={option.id}
+                            className={`flex cursor-pointer items-start gap-3 rounded-lg px-2 py-2 hover:bg-white/5 ${
+                              atLimit ? "opacity-40" : ""
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              className="mt-1"
+                              checked={checked}
+                              disabled={atLimit}
+                              onChange={() => {
+                                const current = selected.relatedPostIds || [];
+                                updateSelected({
+                                  relatedPostIds: checked
+                                    ? current.filter((id) => id !== option.id)
+                                    : [...current, option.id].slice(0, 24),
+                                });
+                              }}
+                            />
+                            <span>
+                              <span className="block text-sm text-white/85">{option.title}</span>
+                              <span className="mt-0.5 block text-[0.65rem] uppercase tracking-[0.14em] text-white/40">
+                                {option.status} · {option.format}
+                                {option.slug ? ` · /${option.slug}` : ""}
+                              </span>
+                            </span>
+                          </label>
+                        );
                       })
-                    }
-                    placeholder="post_…"
-                    className={`${INPUT_CLASS} font-mono text-xs`}
-                  />
+                    )}
+                  </div>
                 </EditorField>
                 <p className="text-xs text-white/40">
                   Related Work remains in Distribution / Linked work above.

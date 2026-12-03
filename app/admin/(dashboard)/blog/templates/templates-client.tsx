@@ -27,6 +27,8 @@ export default function BlogTemplatesClient({ initialStore }: Props) {
   const [showArchived, setShowArchived] = useState(false);
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [saveError, setSaveError] = useState("");
+  const [aiBusySectionId, setAiBusySectionId] = useState<string | null>(null);
+  const [aiError, setAiError] = useState("");
 
   const selected = useMemo(
     () => store.templates.find((t) => t.id === selectedId) ?? null,
@@ -66,6 +68,75 @@ export default function BlogTemplatesClient({ initialStore }: Props) {
     updateSelected({
       sections: sections.map((s, i) => ({ ...s, sortOrder: i })),
     });
+  }
+
+  async function generateSectionGuidance(sectionId: string) {
+    if (!selected) return;
+    const templateId = selected.id;
+    const section = selected.sections.find((item) => item.id === sectionId);
+    if (!section) return;
+    if (
+      section.guidance.trim() &&
+      !window.confirm(`Replace guidance for “${section.heading || "section"}” with an AI draft?`)
+    ) {
+      return;
+    }
+
+    setAiBusySectionId(sectionId);
+    setAiError("");
+    try {
+      const res = await fetch("/api/admin/blog-posts/assist", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "templateSectionGuidance",
+          draft: {
+            title: selected.name,
+            excerpt: selected.description,
+            format: "journal",
+            editorialSection: {
+              heading: section.heading,
+              guidance: section.guidance,
+              templateName: selected.name,
+              templateDescription: selected.description,
+              siblingHeadings: selected.sections
+                .filter((item) => item.id !== section.id)
+                .map((item) => item.heading)
+                .filter(Boolean),
+            },
+          },
+        }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        result?: { editorialSectionGuidance?: string };
+        error?: string;
+      };
+      if (!res.ok || !json.ok || !json.result?.editorialSectionGuidance) {
+        throw new Error(json.error ?? "AI assist failed.");
+      }
+      const guidance = json.result.editorialSectionGuidance;
+      setStore((current) => ({
+        ...current,
+        templates: current.templates.map((template) => {
+          if (template.id !== templateId) return template;
+          return {
+            ...template,
+            updatedAt: new Date().toISOString(),
+            sections: template.sections.map((item, i) =>
+              item.id === sectionId
+                ? { ...item, guidance, sortOrder: i }
+                : { ...item, sortOrder: i }
+            ),
+          };
+        }),
+      }));
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "AI assist failed.");
+    } finally {
+      setAiBusySectionId(null);
+    }
   }
 
   async function save() {
@@ -342,6 +413,20 @@ export default function BlogTemplatesClient({ initialStore }: Props) {
                       className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-sm text-white"
                       placeholder="Heading"
                     />
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[0.65rem] uppercase tracking-[0.14em] text-white/40">
+                        Writing guidance
+                      </p>
+                      <button
+                        type="button"
+                        disabled={aiBusySectionId !== null}
+                        onClick={() => void generateSectionGuidance(section.id)}
+                        className="shrink-0 rounded-lg border border-violet-400/25 bg-violet-400/10 px-2.5 py-1 text-[0.62rem] font-medium uppercase tracking-[0.14em] text-violet-200 transition hover:border-violet-400/45 hover:bg-violet-400/15 disabled:opacity-40"
+                        title="Generate writing guidance with AI"
+                      >
+                        {aiBusySectionId === section.id ? "…" : "✦ AI"}
+                      </button>
+                    </div>
                     <textarea
                       value={section.guidance}
                       onChange={(e) => {
@@ -357,6 +442,7 @@ export default function BlogTemplatesClient({ initialStore }: Props) {
                   </li>
                 ))}
               </ul>
+              {aiError ? <p className="mt-2 text-xs text-red-300">{aiError}</p> : null}
               {selected.sections.length === 0 ? (
                 <p className="text-sm text-white/45">No sections — behaves like Blank Article.</p>
               ) : null}

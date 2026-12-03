@@ -35,7 +35,21 @@ export type BlogAssistAction =
   | "pullQuote"
   | "keyTakeaways"
   | "photoCredits"
-  | "imageMeta";
+  | "imageMeta"
+  | "editorialSection"
+  | "templateSectionGuidance";
+
+export type BlogEditorialSectionAssistDraft = {
+  heading?: string;
+  guidance?: string;
+  body?: string;
+  quote?: string;
+  /** Other section headings in the same article/template for context. */
+  siblingHeadings?: string[];
+  /** Template name when generating guidance from the template library. */
+  templateName?: string;
+  templateDescription?: string;
+};
 
 export type BlogPostDraft = {
   title?: string;
@@ -70,6 +84,7 @@ export type BlogPostDraft = {
   keyTakeaways?: string;
   photoCredits?: string;
   format?: "journal" | "travel";
+  editorialSection?: BlogEditorialSectionAssistDraft;
 };
 
 export type BlogFormatResult = {
@@ -163,6 +178,8 @@ export function parseBlogAssistInput(body: unknown):
     "keyTakeaways",
     "photoCredits",
     "imageMeta",
+    "editorialSection",
+    "templateSectionGuidance",
   ];
   if (typeof action !== "string" || !allowed.includes(action as BlogAssistAction)) {
     return { ok: false, status: 400, error: "Invalid action." };
@@ -177,6 +194,13 @@ export function parseBlogAssistInput(body: unknown):
     typeof rawDraft.travelItineraryDay === "object" &&
     !Array.isArray(rawDraft.travelItineraryDay)
       ? (rawDraft.travelItineraryDay as Record<string, unknown>)
+      : null;
+
+  const editorialRaw =
+    rawDraft.editorialSection &&
+    typeof rawDraft.editorialSection === "object" &&
+    !Array.isArray(rawDraft.editorialSection)
+      ? (rawDraft.editorialSection as Record<string, unknown>)
       : null;
 
   return {
@@ -226,6 +250,17 @@ export function parseBlogAssistInput(body: unknown):
         keyTakeaways: cleanString(rawDraft.keyTakeaways),
         photoCredits: cleanString(rawDraft.photoCredits),
         format: rawDraft.format === "travel" ? "travel" : "journal",
+        editorialSection: editorialRaw
+          ? {
+              heading: cleanString(editorialRaw.heading, 200),
+              guidance: cleanString(editorialRaw.guidance, 2_000),
+              body: cleanString(editorialRaw.body, 12_000),
+              quote: cleanString(editorialRaw.quote, 500),
+              siblingHeadings: stringList(editorialRaw.siblingHeadings, 24),
+              templateName: cleanString(editorialRaw.templateName, 200),
+              templateDescription: cleanString(editorialRaw.templateDescription, 1_000),
+            }
+          : undefined,
       },
     },
   };
@@ -460,6 +495,21 @@ function actionInstructions(action: BlogAssistAction) {
           keyTakeaways: "2-3 short lines from the images",
         },
       };
+    case "editorialSection":
+      return {
+        task: `Write the body prose for ONE editorial journal section. Use draft.editorialSection.heading and draft.editorialSection.guidance as the brief. Match BRIGHTLINE Journal voice — calm paragraphs, specific detail, no hype, no invented clients or projects. Use blank lines between paragraphs. Stay focused on this section only; other siblingHeadings are context, not content to cover. If an existing body is present, rewrite/improve it; otherwise draft fresh from the guidance and article title/excerpt.`,
+        responseShape: {
+          editorialSectionBody: "Section body with paragraph breaks (\\n\\n).",
+          editorialSectionQuote: "Optional short pull quote for this section, or empty string",
+        },
+      };
+    case "templateSectionGuidance":
+      return {
+        task: `Write internal writing guidance for ONE article-template section. This text is admin-only author instructions, never published. Ground it in draft.editorialSection.templateName, templateDescription, and the section heading. Keep it to 1-3 short sentences: what the author should cover, tone, and what to avoid. Do not write the finished article body.`,
+        responseShape: {
+          editorialSectionGuidance: "Internal writing guidance for this template section.",
+        },
+      };
   }
 }
 
@@ -498,9 +548,37 @@ export async function generateBlogPostAssist(
     action !== "keyTakeaways" &&
     action !== "photoCredits" &&
     action !== "imageMeta" &&
-    action !== "excerpt"
+    action !== "excerpt" &&
+    action !== "editorialSection" &&
+    action !== "templateSectionGuidance"
   ) {
     throw Object.assign(new Error("Add some body copy before using AI assist."), { status: 400 });
+  }
+
+  if (
+    action === "editorialSection" &&
+    !draft.title?.trim() &&
+    !draft.excerpt?.trim() &&
+    !draft.body?.trim() &&
+    !draft.editorialSection?.heading?.trim() &&
+    !draft.editorialSection?.guidance?.trim() &&
+    !draft.editorialSection?.body?.trim()
+  ) {
+    throw Object.assign(
+      new Error("Add a title, excerpt, or section heading/guidance before generating this section."),
+      { status: 400 }
+    );
+  }
+
+  if (
+    action === "templateSectionGuidance" &&
+    !draft.editorialSection?.heading?.trim() &&
+    !draft.editorialSection?.templateName?.trim()
+  ) {
+    throw Object.assign(
+      new Error("Add a template name or section heading before generating guidance."),
+      { status: 400 }
+    );
   }
 
   if (
@@ -819,6 +897,28 @@ export async function generateBlogPostAssist(
     const excerpt = cleanString(raw.excerpt);
     if (!excerpt) throw new Error("AI did not return an excerpt.");
     return { excerpt: truncate(excerpt, 280) };
+  }
+
+  if (action === "editorialSection") {
+    const editorialSectionBody =
+      cleanString(raw.editorialSectionBody) || cleanString(raw.body);
+    if (!editorialSectionBody) throw new Error("AI did not return section body text.");
+    const editorialSectionQuote = cleanString(raw.editorialSectionQuote) || "";
+    return {
+      editorialSectionBody: truncate(editorialSectionBody, 12_000),
+      ...(editorialSectionQuote
+        ? { editorialSectionQuote: truncate(editorialSectionQuote, 400) }
+        : {}),
+    };
+  }
+
+  if (action === "templateSectionGuidance") {
+    const editorialSectionGuidance =
+      cleanString(raw.editorialSectionGuidance) || cleanString(raw.guidance);
+    if (!editorialSectionGuidance) {
+      throw new Error("AI did not return section guidance.");
+    }
+    return { editorialSectionGuidance: truncate(editorialSectionGuidance, 2_000) };
   }
 
   const seoTitle = cleanString(raw.seoTitle);

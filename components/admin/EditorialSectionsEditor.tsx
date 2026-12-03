@@ -1,6 +1,10 @@
 "use client";
 
-import { blankEditorialSection } from "@/lib/blog-article-templates";
+import {
+  blankEditorialSection,
+  blankImageBlockSectionDef,
+  blankEditorialSectionFromDef,
+} from "@/lib/blog-article-templates";
 import type { BlogEditorialSection, BlogEditorialSectionImage } from "@/lib/blog-post-model";
 
 type Props = {
@@ -53,6 +57,7 @@ export default function EditorialSectionsEditor({
       ...section,
       id: blankEditorialSection().id,
       heading: `${section.heading} copy`,
+      kind: section.kind === "image" ? "image" : "text",
       images: section.images.map((img) => ({ ...img, id: newImageId() })),
       collapsed: false,
     };
@@ -96,13 +101,29 @@ export default function EditorialSectionsEditor({
             the published article. Empty sections are hidden publicly.
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-ghost text-xs"
-          onClick={() => onChange([...sections, blankEditorialSection("New section")])}
-        >
-          + Add section
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="btn btn-ghost text-xs"
+            onClick={() => onChange([...sections, blankEditorialSection("New section")])}
+          >
+            + Add section
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost text-xs"
+            onClick={() =>
+              onChange([
+                ...sections,
+                blankEditorialSectionFromDef(
+                  blankImageBlockSectionDef("Image gallery", sections.length)
+                ),
+              ])
+            }
+          >
+            + Add image block
+          </button>
+        </div>
       </div>
 
       {sections.length === 0 ? (
@@ -152,7 +173,7 @@ export default function EditorialSectionsEditor({
               Remove
             </button>
             <span className={`ml-auto text-[0.65rem] uppercase tracking-[0.14em] ${muted}`}>
-              Section {index + 1}
+              {section.kind === "image" ? "Image block" : "Section"} {index + 1}
             </span>
           </div>
 
@@ -180,57 +201,63 @@ export default function EditorialSectionsEditor({
                 />
               </div>
 
-              <div>
-                <div className="mb-1 flex items-center justify-between gap-2">
-                  <p className={`text-xs ${muted}`}>Body</p>
-                  {onGenerateSection ? (
-                    <button
-                      type="button"
-                      disabled={aiDisabled}
-                      onClick={() => onGenerateSection(section.id)}
-                      className="shrink-0 rounded-lg border border-violet-400/25 bg-violet-400/10 px-2.5 py-1 text-[0.62rem] font-medium uppercase tracking-[0.14em] text-violet-200 transition hover:border-violet-400/45 hover:bg-violet-400/15 disabled:opacity-40"
-                      title="Generate this section with AI"
-                    >
-                      {aiBusySectionId === section.id ? "…" : "✦ AI"}
-                    </button>
-                  ) : null}
-                </div>
-                <textarea
-                  value={section.body}
-                  onChange={(e) => updateSection(section.id, { body: e.target.value })}
-                  rows={5}
-                  placeholder="Write this section. Use blank lines between paragraphs."
-                  className={`${input} leading-relaxed`}
-                />
-              </div>
+              {section.kind !== "image" ? (
+                <>
+                  <div>
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <p className={`text-xs ${muted}`}>Body</p>
+                      {onGenerateSection ? (
+                        <button
+                          type="button"
+                          disabled={aiDisabled}
+                          onClick={() => onGenerateSection(section.id)}
+                          className="shrink-0 rounded-lg border border-violet-400/25 bg-violet-400/10 px-2.5 py-1 text-[0.62rem] font-medium uppercase tracking-[0.14em] text-violet-200 transition hover:border-violet-400/45 hover:bg-violet-400/15 disabled:opacity-40"
+                          title="Generate this section with AI"
+                        >
+                          {aiBusySectionId === section.id ? "…" : "✦ AI"}
+                        </button>
+                      ) : null}
+                    </div>
+                    <textarea
+                      value={section.body}
+                      onChange={(e) => updateSection(section.id, { body: e.target.value })}
+                      rows={5}
+                      placeholder="Write this section. Use blank lines between paragraphs."
+                      className={`${input} leading-relaxed`}
+                    />
+                  </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <p className={`mb-1 text-xs ${muted}`}>Quote</p>
-                  <textarea
-                    value={section.quote}
-                    onChange={(e) => updateSection(section.id, { quote: e.target.value })}
-                    rows={2}
-                    className={input}
-                    placeholder="Optional pull quote"
-                  />
-                </div>
-                <div>
-                  <p className={`mb-1 text-xs ${muted}`}>Quote attribution</p>
-                  <input
-                    value={section.quoteAttribution}
-                    onChange={(e) =>
-                      updateSection(section.id, { quoteAttribution: e.target.value })
-                    }
-                    className={input}
-                    placeholder="Optional"
-                  />
-                </div>
-              </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <p className={`mb-1 text-xs ${muted}`}>Quote</p>
+                      <textarea
+                        value={section.quote}
+                        onChange={(e) => updateSection(section.id, { quote: e.target.value })}
+                        rows={2}
+                        className={input}
+                        placeholder="Optional pull quote"
+                      />
+                    </div>
+                    <div>
+                      <p className={`mb-1 text-xs ${muted}`}>Quote attribution</p>
+                      <input
+                        value={section.quoteAttribution}
+                        onChange={(e) =>
+                          updateSection(section.id, { quoteAttribution: e.target.value })
+                        }
+                        className={input}
+                        placeholder="Optional"
+                      />
+                    </div>
+                  </div>
+                </>
+              ) : null}
 
               <div>
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <p className={`text-xs ${muted}`}>Images & diagrams</p>
+                  <p className={`text-xs ${muted}`}>
+                    {section.kind === "image" ? "Images" : "Images & diagrams"}
+                  </p>
                   <button
                     type="button"
                     className="btn btn-ghost text-xs"

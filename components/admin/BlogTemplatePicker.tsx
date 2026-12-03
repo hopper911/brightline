@@ -294,6 +294,14 @@ export default function BlogTemplatePicker({
                 <li key={section.id} className="rounded-xl border border-white/10 bg-black/30 p-3">
                   <p className="text-sm text-white">
                     <span className="text-white/40">{index + 1}.</span> {section.heading}
+                    {section.kind === "image" ? (
+                      <span className="ml-2 text-[0.65rem] uppercase tracking-[0.14em] text-white/40">
+                        Image block
+                        {(section.images?.length ?? 0) > 0
+                          ? ` · ${section.images.length} starter`
+                          : ""}
+                      </span>
+                    ) : null}
                   </p>
                   {section.guidance ? (
                     <p className="mt-1 text-xs text-white/45">

@@ -3,12 +3,16 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
+  blankImageBlockSectionDef,
   createBlankCustomTemplate,
   duplicateTemplate,
   type BlogArticleTemplate,
   type BlogArticleTemplateSectionDef,
   type BlogArticleTemplateStore,
 } from "@/lib/blog-article-templates";
+import { getPublicR2Url } from "@/lib/r2";
+import { pickToStoredMediaRef } from "@/lib/r2-browser-prefixes";
+import R2BrowserModal, { type R2BrowserPick } from "../../work/R2BrowserModal";
 
 type Props = {
   initialStore: BlogArticleTemplateStore;
@@ -16,6 +20,10 @@ type Props = {
 
 function newSectionId() {
   return `sec_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function newImageId() {
+  return `esi_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
 export default function BlogTemplatesClient({ initialStore }: Props) {
@@ -29,6 +37,7 @@ export default function BlogTemplatesClient({ initialStore }: Props) {
   const [saveError, setSaveError] = useState("");
   const [aiBusySectionId, setAiBusySectionId] = useState<string | null>(null);
   const [aiError, setAiError] = useState("");
+  const [imageTargetSectionId, setImageTargetSectionId] = useState<string | null>(null);
 
   const selected = useMemo(
     () => store.templates.find((t) => t.id === selectedId) ?? null,
@@ -340,26 +349,42 @@ export default function BlogTemplatesClient({ initialStore }: Props) {
             </label>
 
             <div>
-              <div className="mb-3 flex items-center justify-between gap-3">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                 <p className="text-xs uppercase tracking-[0.16em] text-white/45">Sections</p>
-                <button
-                  type="button"
-                  className="btn btn-ghost text-xs"
-                  onClick={() =>
-                    updateSections([
-                      ...selected.sections,
-                      {
-                        id: newSectionId(),
-                        key: `section_${selected.sections.length + 1}`,
-                        heading: "New section",
-                        guidance: "",
-                        sortOrder: selected.sections.length,
-                      },
-                    ])
-                  }
-                >
-                  + Add section
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="btn btn-ghost text-xs"
+                    onClick={() =>
+                      updateSections([
+                        ...selected.sections,
+                        {
+                          id: newSectionId(),
+                          key: `section_${selected.sections.length + 1}`,
+                          heading: "New section",
+                          guidance: "",
+                          sortOrder: selected.sections.length,
+                          kind: "text",
+                          images: [],
+                        },
+                      ])
+                    }
+                  >
+                    + Add section
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost text-xs"
+                    onClick={() =>
+                      updateSections([
+                        ...selected.sections,
+                        blankImageBlockSectionDef("Image gallery", selected.sections.length),
+                      ])
+                    }
+                  >
+                    + Add image block
+                  </button>
+                </div>
               </div>
               <ul className="space-y-3">
                 {selected.sections.map((section, index) => (
@@ -367,7 +392,7 @@ export default function BlogTemplatesClient({ initialStore }: Props) {
                     key={section.id}
                     className="space-y-2 rounded-xl border border-white/10 bg-black/25 p-4"
                   >
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         className="btn btn-ghost text-xs"
@@ -401,6 +426,9 @@ export default function BlogTemplatesClient({ initialStore }: Props) {
                       >
                         Remove
                       </button>
+                      <span className="ml-auto text-[0.65rem] uppercase tracking-[0.14em] text-white/40">
+                        {section.kind === "image" ? "Image block" : "Section"}
+                      </span>
                     </div>
                     <input
                       value={section.heading}
@@ -439,6 +467,102 @@ export default function BlogTemplatesClient({ initialStore }: Props) {
                       className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-sm text-white"
                       placeholder="Internal writing guidance"
                     />
+                    {section.kind === "image" ? (
+                      <div className="space-y-2 rounded-lg border border-white/10 bg-black/20 p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-[0.65rem] uppercase tracking-[0.14em] text-white/40">
+                            Starter images
+                          </p>
+                          <button
+                            type="button"
+                            className="btn btn-ghost text-xs"
+                            onClick={() => setImageTargetSectionId(section.id)}
+                          >
+                            Choose from R2
+                          </button>
+                        </div>
+                        <p className="text-xs text-white/40">
+                          Copied into new drafts from this template. Editing a draft later does not
+                          change the template.
+                        </p>
+                        {(section.images ?? []).length === 0 ? (
+                          <p className="text-xs text-white/45">No starter images yet.</p>
+                        ) : (
+                          <ul className="space-y-2">
+                            {(section.images ?? []).map((img) => (
+                              <li
+                                key={img.id}
+                                className="space-y-2 rounded-lg border border-white/10 p-3"
+                              >
+                                <p className="break-all font-mono text-[0.65rem] text-white/45">
+                                  {img.url}
+                                </p>
+                                <input
+                                  value={img.alt}
+                                  onChange={(e) => {
+                                    updateSections(
+                                      selected.sections.map((s) =>
+                                        s.id !== section.id
+                                          ? s
+                                          : {
+                                              ...s,
+                                              images: s.images.map((item) =>
+                                                item.id === img.id
+                                                  ? { ...item, alt: e.target.value }
+                                                  : item
+                                              ),
+                                            }
+                                      )
+                                    );
+                                  }}
+                                  className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-sm text-white"
+                                  placeholder="Alt text"
+                                />
+                                <input
+                                  value={img.caption}
+                                  onChange={(e) => {
+                                    updateSections(
+                                      selected.sections.map((s) =>
+                                        s.id !== section.id
+                                          ? s
+                                          : {
+                                              ...s,
+                                              images: s.images.map((item) =>
+                                                item.id === img.id
+                                                  ? { ...item, caption: e.target.value }
+                                                  : item
+                                              ),
+                                            }
+                                      )
+                                    );
+                                  }}
+                                  className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-sm text-white"
+                                  placeholder="Caption"
+                                />
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost text-xs text-red-300"
+                                  onClick={() =>
+                                    updateSections(
+                                      selected.sections.map((s) =>
+                                        s.id !== section.id
+                                          ? s
+                                          : {
+                                              ...s,
+                                              images: s.images.filter((item) => item.id !== img.id),
+                                            }
+                                      )
+                                    )
+                                  }
+                                >
+                                  Remove image
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -452,6 +576,52 @@ export default function BlogTemplatesClient({ initialStore }: Props) {
           <p className="text-sm text-white/55">Select a template.</p>
         )}
       </div>
+
+      <R2BrowserModal
+        isOpen={Boolean(imageTargetSectionId)}
+        onClose={() => setImageTargetSectionId(null)}
+        mode="multiple"
+        mediaRoot="portfolio"
+        initialPortfolioFolder="web_full"
+        onAddKeys={async (picks: R2BrowserPick[]) => {
+          const sectionId = imageTargetSectionId;
+          if (!sectionId) return;
+          const urls = picks.map(pickToStoredMediaRef).map(getPublicR2Url).filter(Boolean);
+          if (urls.length === 0) {
+            setImageTargetSectionId(null);
+            return;
+          }
+          setStore((current) => ({
+            ...current,
+            templates: current.templates.map((template) => {
+              if (template.id !== selectedId) return template;
+              return {
+                ...template,
+                updatedAt: new Date().toISOString(),
+                sections: template.sections.map((section, i) =>
+                  section.id !== sectionId
+                    ? { ...section, sortOrder: i }
+                    : {
+                        ...section,
+                        sortOrder: i,
+                        kind: "image",
+                        images: [
+                          ...(section.images ?? []),
+                          ...urls.map((url) => ({
+                            id: newImageId(),
+                            url,
+                            alt: "",
+                            caption: "",
+                          })),
+                        ].slice(0, 24),
+                      }
+                ),
+              };
+            }),
+          }));
+          setImageTargetSectionId(null);
+        }}
+      />
     </div>
   );
 }

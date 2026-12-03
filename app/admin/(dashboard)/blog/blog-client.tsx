@@ -2001,6 +2001,7 @@ export default function BlogAdminClient({
                           quote: "",
                           quoteAttribution: "",
                           images: [],
+                          kind: "text",
                           collapsed: false,
                         },
                       ],

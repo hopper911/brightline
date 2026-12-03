@@ -35,6 +35,7 @@ describe("blog reading time", () => {
         quote: "Eleven twelve.",
         quoteAttribution: "Author",
         images: [],
+        kind: "text",
         collapsed: false,
       },
     ];
@@ -65,6 +66,7 @@ describe("blog reading time", () => {
         quote: "",
         quoteAttribution: "",
         images: [],
+        kind: "text",
         collapsed: false,
       },
     ];

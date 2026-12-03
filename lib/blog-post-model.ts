@@ -30,6 +30,8 @@ export type BlogEditorialSectionImage = {
  * Free-form editorial section copied from a template into an independent draft.
  * `guidance` is admin-only and must never render publicly.
  */
+export type BlogEditorialSectionKind = "text" | "image";
+
 export type BlogEditorialSection = {
   id: string;
   heading: string;
@@ -38,6 +40,8 @@ export type BlogEditorialSection = {
   quote: string;
   quoteAttribution: string;
   images: BlogEditorialSectionImage[];
+  /** text = prose section; image = visual/gallery-focused block from a template. */
+  kind: BlogEditorialSectionKind;
   /** Editor UX only — ignored on public pages. */
   collapsed: boolean;
 };
@@ -471,6 +475,7 @@ export function cleanEditorialSections(value: unknown): BlogEditorialSection[] {
         quote: typeof row.quote === "string" ? row.quote : "",
         quoteAttribution: cleanString(row.quoteAttribution),
         images: cleanEditorialSectionImages(row.images),
+        kind: row.kind === "image" ? "image" : "text",
         collapsed: row.collapsed === true,
       } satisfies BlogEditorialSection;
     })

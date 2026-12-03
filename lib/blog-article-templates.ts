@@ -6,7 +6,9 @@
 
 import {
   blankBlogPost,
+  cleanVideoPosterUrl,
   type BlogEditorialSection,
+  type BlogEditorialSectionImage,
   type BlogPost,
 } from "@/lib/blog-post-model";
 
@@ -17,12 +19,19 @@ export type BlogArticleTemplateCategory = {
   sortOrder: number;
 };
 
+/** Text prose section vs dedicated image/gallery block in a template. */
+export type BlogArticleTemplateSectionKind = "text" | "image";
+
 export type BlogArticleTemplateSectionDef = {
   id: string;
   key: string;
   heading: string;
   guidance: string;
   sortOrder: number;
+  /** Defaults to text for legacy template defs. */
+  kind: BlogArticleTemplateSectionKind;
+  /** Starter images for image blocks (copied into drafts; independent after create). */
+  images: BlogEditorialSectionImage[];
 };
 
 export type BlogArticleTemplate = {
@@ -68,7 +77,8 @@ function section(
   key: string,
   heading: string,
   guidance: string,
-  sortOrder: number
+  sortOrder: number,
+  kind: BlogArticleTemplateSectionKind = "text"
 ): BlogArticleTemplateSectionDef {
   return {
     id: `sec_${key}`,
@@ -76,7 +86,43 @@ function section(
     heading,
     guidance,
     sortOrder,
+    kind,
+    images: [],
   };
+}
+
+export function blankImageBlockSectionDef(
+  heading = "Image gallery",
+  sortOrder = 0
+): BlogArticleTemplateSectionDef {
+  return {
+    id: newId("sec"),
+    key: slugifyKey(heading) || `image_${sortOrder + 1}`,
+    heading,
+    guidance: "Add photographs or diagrams for this visual block.",
+    sortOrder,
+    kind: "image",
+    images: [],
+  };
+}
+
+function cleanTemplateSectionImages(value: unknown): BlogEditorialSectionImage[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      if (!item || typeof item !== "object") return null;
+      const row = item as Record<string, unknown>;
+      const url = cleanVideoPosterUrl(row.url);
+      if (!url) return null;
+      return {
+        id: cleanString(row.id) || newId("esi"),
+        url,
+        alt: cleanString(row.alt),
+        caption: cleanString(row.caption),
+      };
+    })
+    .filter((item): item is BlogEditorialSectionImage => Boolean(item))
+    .slice(0, 24);
 }
 
 function systemTemplate(input: {
@@ -499,9 +545,10 @@ export function blankTemplateStore(): BlogArticleTemplateStore {
 }
 
 export function blankEditorialSectionFromDef(
-  def: Pick<BlogArticleTemplateSectionDef, "heading" | "guidance" | "key">,
+  def: Pick<BlogArticleTemplateSectionDef, "heading" | "guidance" | "key" | "kind" | "images">,
   headingOverride?: string
 ): BlogEditorialSection {
+  const kind = def.kind === "image" ? "image" : "text";
   return {
     id: newId("es"),
     heading: headingOverride?.trim() || def.heading,
@@ -509,7 +556,11 @@ export function blankEditorialSectionFromDef(
     body: "",
     quote: "",
     quoteAttribution: "",
-    images: [],
+    images: (def.images ?? []).map((img) => ({
+      ...img,
+      id: newId("esi"),
+    })),
+    kind,
     collapsed: false,
   };
 }
@@ -523,6 +574,7 @@ export function blankEditorialSection(heading = "New section"): BlogEditorialSec
     quote: "",
     quoteAttribution: "",
     images: [],
+    kind: "text",
     collapsed: false,
   };
 }
@@ -532,12 +584,15 @@ export function cleanTemplateSectionDef(value: unknown): BlogArticleTemplateSect
   const row = value as Record<string, unknown>;
   const heading = cleanString(row.heading);
   if (!heading) return null;
+  const kind: BlogArticleTemplateSectionKind = row.kind === "image" ? "image" : "text";
   return {
     id: cleanString(row.id) || newId("sec"),
     key: cleanString(row.key) || slugifyKey(heading),
     heading,
     guidance: typeof row.guidance === "string" ? row.guidance : cleanString(row.guidance),
     sortOrder: typeof row.sortOrder === "number" && Number.isFinite(row.sortOrder) ? row.sortOrder : 0,
+    kind,
+    images: cleanTemplateSectionImages(row.images),
   };
 }
 
@@ -750,6 +805,11 @@ export function duplicateTemplate(template: BlogArticleTemplate, name?: string):
       ...s,
       id: newId("sec"),
       sortOrder: i,
+      kind: s.kind === "image" ? "image" : "text",
+      images: (s.images ?? []).map((img) => ({
+        ...img,
+        id: newId("esi"),
+      })),
     })),
     createdAt: now,
     updatedAt: now,

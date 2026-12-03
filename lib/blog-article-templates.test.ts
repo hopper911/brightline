@@ -52,6 +52,44 @@ describe("blog article templates", () => {
     expect(template.sections[0]!.heading).not.toBe("Changed");
   });
 
+  it("image blocks copy starter images into independent draft sections", () => {
+    const store = blankTemplateStore();
+    const template = findTemplateByKey(store, "B01")!;
+    const withGallery = {
+      ...template,
+      sections: [
+        ...template.sections,
+        {
+          id: "sec_gallery_block",
+          key: "visual_gallery",
+          heading: "Visual Gallery",
+          guidance: "Lead frames for the essay.",
+          sortOrder: template.sections.length,
+          kind: "image" as const,
+          images: [
+            {
+              id: "tpl_img_1",
+              url: "site/blog/templates/sample.webp",
+              alt: "Sample frame",
+              caption: "Starter caption",
+            },
+          ],
+        },
+      ],
+    };
+    const post = createBlogPostFromTemplate({
+      template: withGallery,
+      title: "Visual study",
+    });
+    const imageSection = post.editorialSections.find((s) => s.kind === "image");
+    expect(imageSection).toBeTruthy();
+    expect(imageSection!.images).toHaveLength(1);
+    expect(imageSection!.images[0]!.url).toBe("site/blog/templates/sample.webp");
+    expect(imageSection!.images[0]!.id).not.toBe("tpl_img_1");
+    imageSection!.images[0]!.caption = "Changed in draft";
+    expect(withGallery.sections.at(-1)!.images[0]!.caption).toBe("Starter caption");
+  });
+
   it("presets create drafts with overridden headings", () => {
     const store = blankTemplateStore();
     const preset = BLOG_ARTICLE_STARTER_PRESETS[0]!;
@@ -90,6 +128,7 @@ describe("blog article templates", () => {
       quote: "",
       quoteAttribution: "",
       images: [],
+      kind: "text" as const,
       collapsed: false,
     };
     expect(editorialSectionHasPublicContent(empty)).toBe(false);

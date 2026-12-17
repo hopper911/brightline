@@ -19,6 +19,9 @@ node_modules
 # Test uploads (sample images + prep output)
 test-exports
 
+# Studio OS Day 6 local asset storage (synthetic / dev ingest)
+.studio-os-local-storage/
+
 # Backup/duplicate artifacts
 brightline-backup-*
 * 2.*
@@ -33,3 +36,7 @@ tmp/
 test-results/
 playwright-report/
 blob-report/
+# Playwright authenticated storage state (never commit)
+e2e/.auth/
+playwright/.auth/
+*.storage-state.json

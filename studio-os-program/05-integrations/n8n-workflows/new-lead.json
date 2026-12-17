@@ -1,0 +1,71 @@
+{
+  "name": "Studio OS — New Lead Notification (INACTIVE TEMPLATE)",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "studio-os/new-lead",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [260, 300]
+    },
+    {
+      "parameters": {
+        "functionCode": "const headers = $request.headers || {};\nconst ts = headers['x-studio-os-timestamp'];\nconst sig = headers['x-studio-os-signature'];\nconst eventId = headers['x-studio-os-event-id'];\nif (!ts || !sig || !eventId) {\n  throw new Error('missing_signature_headers');\n}\nconst skew = Math.abs(Date.now() - Number(ts));\nif (!Number.isFinite(Number(ts)) || skew > 5 * 60 * 1000) {\n  throw new Error('expired_timestamp');\n}\nconst body = $json;\nif (!body.eventId || !body.eventType || body.eventType !== 'lead.created') {\n  throw new Error('unsupported_or_invalid_payload');\n}\nreturn [{ json: { verifiedHeaderPresence: true, eventId: body.eventId, correlation: body.idempotencyKey, data: body.data } }];"
+      },
+      "id": "validate-sig",
+      "name": "Validate Headers + Payload",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [520, 300]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            { "name": "action", "value": "mock_operator_notification" },
+            { "name": "mode", "value": "disabled_external" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "mock-action",
+      "name": "Mock External Action",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [780, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, workflow: 'new-lead', eventId: $json.eventId || $node['Validate Headers + Payload'].json.eventId, mode: 'mock' } }}",
+        "options": {}
+      },
+      "id": "respond",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1040, 300]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validate Headers + Payload", "type": "main", "index": 0 }]] },
+    "Validate Headers + Payload": { "main": [[{ "node": "Mock External Action", "type": "main", "index": 0 }]] },
+    "Mock External Action": { "main": [[{ "node": "Respond", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": {
+    "studioOs": {
+      "template": true,
+      "inactive": true,
+      "signatureHeaders": ["x-studio-os-signature", "x-studio-os-timestamp", "x-studio-os-event-id"],
+      "note": "Do not activate. HMAC verification should use Studio OS webhook secret in a Code node before production use."
+    }
+  }
+}

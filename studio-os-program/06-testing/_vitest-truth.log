@@ -1,0 +1,42 @@
+npm warn config ignoring workspace config at /Users/kiril/Desktop/brightline/brightline/.npmrc
+
+ RUN  v3.2.7 /Users/kiril/Desktop/brightline/brightline
+
+·····························x
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  lib/truth/canonical-domain.test.ts > canonical Brightline domain lock > repo must not use brightlinephotography.co outside the legacy allowlist
+Error: Test timed out in 5000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ lib/truth/canonical-domain.test.ts:34:3
+     32|   });
+     33| 
+     34|   it("repo must not use brightlinephotography.co outside the legacy al…
+       |   ^
+     35|     const violations = findLegacyCoDomainViolations(appRoot);
+     36|     expect(violations).toEqual([]);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+⎯⎯⎯⎯⎯⎯ Unhandled Errors ⎯⎯⎯⎯⎯⎯
+
+Vitest caught 1 unhandled error during the test run.
+This might cause false positive tests. Resolve unhandled errors to make sure your tests are not affected.
+
+⎯⎯⎯⎯⎯⎯ Unhandled Error ⎯⎯⎯⎯⎯⎯⎯
+Error: [vitest-worker]: Timeout calling "onTaskUpdate"
+ ❯ Object.onTimeoutError ../node_modules/vitest/dist/chunks/rpc.-pEldfrD.js:53:10
+ ❯ Timeout._onTimeout ../node_modules/vitest/dist/chunks/index.B521nVV-.js:59:62
+ ❯ listOnTimeout node:internal/timers:588:17
+ ❯ processTimers node:internal/timers:523:7
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+
+
+ Test Files  1 failed | 2 passed (3)
+      Tests  1 failed | 29 passed (30)
+     Errors  1 error
+   Start at  16:57:46
+   Duration  446.92s (transform 202ms, setup 0ms, collect 379ms, tests 446.33s, environment 1ms, prepare 299ms)
+

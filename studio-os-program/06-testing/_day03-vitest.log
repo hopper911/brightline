@@ -1,0 +1,16 @@
+
+ RUN  v3.2.7 /Users/kiril/Desktop/brightline/brightline
+
+··············stdout | lib/modules/crm/service.test.ts > CrmService.createLead > creates a StudioLead for staff
+{"ts":"2026-12-16T22:30:52.828Z","severity":"info","module":"crm","correlationId":"00000000-0000-4000-8000-000000000099","operation":"createLead","leadId":"lead_1","entityType":"StudioLead"}
+
+······stdout | lib/modules/projects/service.test.ts > ProjectService.assertTransition > accepts legal transition
+{"ts":"2026-12-16T22:30:52.866Z","severity":"info","module":"projects","operation":"assertTransition","projectId":"proj_abc12345","from":"INQUIRY","to":"PLANNED"}
+
+····
+
+ Test Files  8 passed (8)
+      Tests  24 passed (24)
+   Start at  17:30:52
+   Duration  916ms (transform 244ms, setup 0ms, collect 503ms, tests 49ms, environment 1ms, prepare 1.04s)
+

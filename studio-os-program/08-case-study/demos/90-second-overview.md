@@ -1,0 +1,3 @@
+# 90-second overview — Studio OS
+
+Bright Line Photography needed one operating system for commercial shoots—from inquiry to delivery—without rebuilding their public site. MiroTech implemented Studio OS inside their Next.js stack: CRM and conversion, local digital production, client galleries, TEST invoicing, mock AI under human review, and event-driven automation with durable reliability controls. Verified on an isolated development database with 114 unit and 22 database tests and a clean production build. Hosted staging, cloud storage, and full browser E2E remain open; production was never changed. That is Forward Deployed Engineering—business workflows, serious software, honest limits.

@@ -56,7 +56,14 @@ function kindFromKey(key: string | null | undefined): MediaKind | "OTHER" {
 
 function previewForKey(key: string | null | undefined, vault: R2VaultId): string {
   if (!key?.trim()) return "";
-  return previewUrlForKey(key.trim(), vault);
+  const clean = key.trim().replace(/^\/+/, "");
+  // Admin media grid loads dozens of thumbs at once. Public `/api/media/public`
+  // is rate-limited (~80/10s), which paints broken <img> + alt text. Prefer the
+  // authenticated admin signer for Brightline keys (session already required).
+  if (vault === "mirotech-site") {
+    return previewUrlForKey(clean, vault);
+  }
+  return `/api/admin/media/sign?key=${encodeURIComponent(clean)}`;
 }
 
 function matchesTypeFilter(kind: MediaKind | "OTHER", typeParam: string): boolean {

@@ -47,6 +47,10 @@ function isExternalHref(href: string): boolean {
   return href.startsWith("http://") || href.startsWith("https://");
 }
 
+function isDeletableMediaId(id: string): boolean {
+  return Boolean(id) && !id.includes(":");
+}
+
 export default function AdminMediaPage() {
   const [items, setItems] = useState<MediaItem[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
@@ -60,6 +64,11 @@ export default function AdminMediaPage() {
   const [typeFilter, setTypeFilter] = useState<string>("");
   const [projectFilter, setProjectFilter] = useState<string>("");
   const [search, setSearch] = useState<string>("");
+  const [brokenOnly, setBrokenOnly] = useState(false);
+  const [brokenIds, setBrokenIds] = useState<Set<string>>(() => new Set());
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [busy, setBusy] = useState(false);
+  const [actionMsg, setActionMsg] = useState("");
 
   useEffect(() => {
     async function loadPillars() {
@@ -87,6 +96,9 @@ export default function AdminMediaPage() {
     async function load() {
       setLoading(true);
       setError("");
+      setBrokenIds(new Set());
+      setSelectedIds(new Set());
+      setActionMsg("");
       try {
         const params = new URLSearchParams();
         if (sourceFilter !== "all") params.set("source", sourceFilter);
@@ -122,6 +134,89 @@ export default function AdminMediaPage() {
     return projects.filter((p) => p.pillarSlug === sectionFilter);
   }, [projects, sectionFilter]);
 
+  const visibleItems = useMemo(() => {
+    if (!brokenOnly) return items;
+    return items.filter((item) => brokenIds.has(item.id));
+  }, [items, brokenOnly, brokenIds]);
+
+  const markBroken = (id: string) => {
+    setBrokenIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelected = (id: string) => {
+    if (!isDeletableMediaId(id)) return;
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const selectAllBroken = () => {
+    const next = new Set<string>();
+    for (const id of brokenIds) {
+      if (isDeletableMediaId(id)) next.add(id);
+    }
+    setSelectedIds(next);
+    setBrokenOnly(true);
+  };
+
+  const clearSelection = () => setSelectedIds(new Set());
+
+  async function bulkDelete(unlinkLinked: boolean) {
+    const ids = [...selectedIds];
+    if (!ids.length) return;
+    const label = unlinkLinked
+      ? `Unlink from projects and delete ${ids.length} selected media row(s)? R2 files are kept.`
+      : `Delete ${ids.length} selected media row(s) only if unused (not in a project gallery/hero)? R2 files are kept.`;
+    if (!window.confirm(label)) return;
+
+    setBusy(true);
+    setActionMsg("");
+    try {
+      const res = await fetch("/api/admin/media/bulk-delete", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids, unlinkLinked }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        deletedCount?: number;
+        skipped?: Array<{ id: string; reason: string }>;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) throw new Error(data.error ?? "Delete failed");
+      const deletedIds = new Set(
+        Array.isArray((data as { deleted?: string[] }).deleted)
+          ? ((data as { deleted?: string[] }).deleted as string[])
+          : []
+      );
+      setItems((prev) => prev.filter((item) => !deletedIds.has(item.id)));
+      setSelectedIds(new Set());
+      setBrokenIds((prev) => {
+        const next = new Set(prev);
+        for (const id of deletedIds) next.delete(id);
+        return next;
+      });
+      const skipN = data.skipped?.length ?? 0;
+      setActionMsg(
+        `Deleted ${deletedIds.size || data.deletedCount || 0} row(s)` +
+          (skipN ? `; skipped ${skipN} (still linked or protected).` : ".")
+      );
+    } catch (e) {
+      setActionMsg(e instanceof Error ? e.message : "Delete failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="mx-auto max-w-6xl px-4 py-10">
       <div className="mb-8">
@@ -133,9 +228,8 @@ export default function AdminMediaPage() {
           place.
         </p>
         <p className="mt-2 text-xs text-white/45">
-          Brightline rows link to <strong className="text-white/60">WorkProject</strong> editor;
-          Mirotech rows link to <strong className="text-white/60">Studio CMS</strong> or live
-          mirotech.solutions pages.
+          Failed previews show a <strong className="text-white/60">Broken</strong> badge — select
+          them to unlink/delete DB rows (R2 objects are not deleted).
         </p>
       </div>
 
@@ -177,7 +271,7 @@ export default function AdminMediaPage() {
         </Link>
       </div>
 
-      <div className="mb-6 flex flex-wrap items-center gap-4">
+      <div className="mb-4 flex flex-wrap items-center gap-4">
         <input
           type="search"
           placeholder="Search by filename…"
@@ -227,6 +321,17 @@ export default function AdminMediaPage() {
           >
             Videos
           </button>
+          <button
+            type="button"
+            onClick={() => setBrokenOnly((v) => !v)}
+            className={`rounded-lg border px-3 py-1.5 text-sm transition-colors ${
+              brokenOnly
+                ? "border-red-400/50 bg-red-500/15 text-red-100"
+                : "border-white/20 text-white/70 hover:border-white/30 hover:text-white"
+            }`}
+          >
+            Broken ({brokenIds.size})
+          </button>
         </div>
         <select
           value={projectFilter}
@@ -243,30 +348,72 @@ export default function AdminMediaPage() {
         </select>
       </div>
 
+      <div className="mb-6 flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
+        <button
+          type="button"
+          disabled={!brokenIds.size || busy}
+          onClick={selectAllBroken}
+          className="rounded-lg border border-white/20 px-3 py-1.5 text-xs uppercase tracking-[0.14em] text-white/75 hover:border-white/35 hover:text-white disabled:opacity-40"
+        >
+          Select all broken
+        </button>
+        <button
+          type="button"
+          disabled={!selectedIds.size || busy}
+          onClick={clearSelection}
+          className="rounded-lg border border-white/20 px-3 py-1.5 text-xs uppercase tracking-[0.14em] text-white/75 hover:border-white/35 hover:text-white disabled:opacity-40"
+        >
+          Clear selection ({selectedIds.size})
+        </button>
+        <button
+          type="button"
+          disabled={!selectedIds.size || busy}
+          onClick={() => void bulkDelete(false)}
+          className="rounded-lg border border-white/25 px-3 py-1.5 text-xs uppercase tracking-[0.14em] text-white/80 hover:border-white/40 hover:text-white disabled:opacity-40"
+        >
+          Delete unused selected
+        </button>
+        <button
+          type="button"
+          disabled={!selectedIds.size || busy}
+          onClick={() => void bulkDelete(true)}
+          className="rounded-lg border border-red-400/40 px-3 py-1.5 text-xs uppercase tracking-[0.14em] text-red-100/90 hover:border-red-300/60 disabled:opacity-40"
+        >
+          Unlink + delete selected
+        </button>
+        {actionMsg ? <p className="w-full text-xs text-white/55 sm:w-auto">{actionMsg}</p> : null}
+      </div>
+
       {error ? <p className="mb-4 text-sm text-red-300">{error}</p> : null}
 
       {loading ? (
         <p className="text-sm text-white/50">Loading…</p>
-      ) : items.length === 0 ? (
+      ) : visibleItems.length === 0 ? (
         <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-6 text-sm text-white/55">
-          <p>No media found for the current filters.</p>
-          <p className="mt-2 text-xs text-white/40">
-            Heroes and gallery videos count here — not only gallery images. Try clearing the video
-            filter, switching source to <strong className="text-white/55">All sources</strong>, or
-            open the project in{" "}
-            <Link href="/admin/work" className="text-white/70 underline hover:text-white">
-              Work CMS
-            </Link>{" "}
-            /{" "}
-            <Link href="/admin/studio-cms" className="text-white/70 underline hover:text-white">
-              Studio CMS
-            </Link>
-            .
+          <p>
+            {brokenOnly
+              ? "No broken previews detected for the current filters (yet). Scroll the grid so images can load, or clear the Broken filter."
+              : "No media found for the current filters."}
           </p>
+          {!brokenOnly ? (
+            <p className="mt-2 text-xs text-white/40">
+              Heroes and gallery videos count here — not only gallery images. Try clearing the video
+              filter, switching source to <strong className="text-white/55">All sources</strong>, or
+              open the project in{" "}
+              <Link href="/admin/work" className="text-white/70 underline hover:text-white">
+                Work CMS
+              </Link>{" "}
+              /{" "}
+              <Link href="/admin/studio-cms" className="text-white/70 underline hover:text-white">
+                Studio CMS
+              </Link>
+              .
+            </p>
+          ) : null}
         </div>
       ) : (
         <div className="grid grid-cols-3 gap-4 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
-          {items.map((item) => {
+          {visibleItems.map((item) => {
             const previewUrl = item.previewUrl;
             const videoSrc = item.keyFull ? item.previewUrl : "";
             const isVideo = item.kind === "VIDEO";
@@ -274,12 +421,32 @@ export default function AdminMediaPage() {
             const editProps = isExternalHref(item.editHref)
               ? { href: item.editHref, target: "_blank", rel: "noopener noreferrer" }
               : { href: item.editHref };
+            const selected = selectedIds.has(item.id);
+            const broken = brokenIds.has(item.id);
+            const canSelect = isDeletableMediaId(item.id);
 
             return (
               <div
                 key={item.id}
-                className="group flex flex-col overflow-hidden rounded-xl border border-white/10 bg-white/5 transition-colors hover:border-white/20 hover:bg-white/10"
+                className={`group relative flex flex-col overflow-hidden rounded-xl border bg-white/5 transition-colors ${
+                  selected
+                    ? "border-sky-400/50 bg-sky-500/10"
+                    : broken
+                      ? "border-red-400/35 hover:border-red-300/50"
+                      : "border-white/10 hover:border-white/20 hover:bg-white/10"
+                }`}
               >
+                {canSelect ? (
+                  <label className="absolute left-2 top-2 z-10 flex cursor-pointer items-center gap-1 rounded bg-black/55 px-1.5 py-1 text-[10px] uppercase tracking-wider text-white/85">
+                    <input
+                      type="checkbox"
+                      checked={selected}
+                      onChange={() => toggleSelected(item.id)}
+                      className="h-3 w-3 accent-sky-400"
+                    />
+                    Select
+                  </label>
+                ) : null}
                 {item.reviewHref ? (
                   <Link href={item.reviewHref} className="block">
                     <MediaThumb
@@ -288,6 +455,7 @@ export default function AdminMediaPage() {
                       isVideo={isVideo}
                       isYoutube={isYoutube}
                       alt={item.alt ?? ""}
+                      onBroken={() => markBroken(item.id)}
                     />
                   </Link>
                 ) : (
@@ -298,6 +466,7 @@ export default function AdminMediaPage() {
                       isVideo={isVideo}
                       isYoutube={isYoutube}
                       alt={item.alt ?? ""}
+                      onBroken={() => markBroken(item.id)}
                     />
                   </div>
                 )}
@@ -314,6 +483,11 @@ export default function AdminMediaPage() {
                     {item.isHero ? (
                       <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-amber-100/90">
                         Hero
+                      </span>
+                    ) : null}
+                    {broken ? (
+                      <span className="rounded bg-red-500/25 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-red-100">
+                        Broken
                       </span>
                     ) : null}
                   </div>
@@ -349,16 +523,24 @@ function MediaThumb({
   isVideo,
   isYoutube,
   alt,
+  onBroken,
 }: {
   previewUrl: string;
   videoSrc: string;
   isVideo: boolean;
   isYoutube: boolean;
   alt: string;
+  onBroken?: () => void;
 }) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [previewUrl]);
+
   return (
     <div className="relative aspect-square overflow-hidden bg-black/40">
-      {previewUrl ? (
+      {previewUrl && !failed ? (
         isVideo && !isYoutube && videoSrc ? (
           <>
             <video
@@ -367,6 +549,10 @@ function MediaThumb({
               muted
               playsInline
               preload="metadata"
+              onError={() => {
+                setFailed(true);
+                onBroken?.();
+              }}
             />
             <div className="absolute inset-0 flex items-center justify-center bg-black/30">
               <svg className="h-10 w-10 text-white/90" fill="currentColor" viewBox="0 0 24 24" aria-hidden>
@@ -378,13 +564,19 @@ function MediaThumb({
           // eslint-disable-next-line @next/next/no-img-element -- admin grid thumbs from R2 / YouTube
           <img
             src={previewUrl}
-            alt={alt}
+            alt=""
+            title={alt || undefined}
             className="h-full w-full object-cover transition-transform group-hover:scale-105"
+            onError={() => {
+              setFailed(true);
+              onBroken?.();
+            }}
           />
         )
       ) : (
-        <div className="flex h-full w-full items-center justify-center text-xs text-white/40">
-          No preview
+        <div className="flex h-full w-full flex-col items-center justify-center gap-1 px-2 text-center text-[10px] uppercase tracking-[0.16em] text-white/45">
+          <span>{failed ? "Broken preview" : "No preview"}</span>
+          {alt ? <span className="line-clamp-3 normal-case tracking-normal text-white/30">{alt}</span> : null}
         </div>
       )}
       {isVideo ? (

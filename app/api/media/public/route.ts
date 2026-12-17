@@ -54,8 +54,10 @@ async function resolveExistingPublicKey(key: string): Promise<string> {
 export async function GET(req: Request) {
   const ip = getClientIp(req);
   if (
-    await isRateLimitedAsync(ip, { scope: "media-public", max: 240, windowMs: 60_000 }) ||
-    await isRateLimitedAsync(ip, { scope: "media-public-burst", max: 80, windowMs: 10_000 })
+    // Portfolio/admin grids can request 50–100 thumbs in one paint; keep a high
+    // short burst so legitimate browsing does not paint broken <img> + alt text.
+    await isRateLimitedAsync(ip, { scope: "media-public", max: 600, windowMs: 60_000 }) ||
+    await isRateLimitedAsync(ip, { scope: "media-public-burst", max: 200, windowMs: 10_000 })
   ) {
     return NextResponse.json(
       { ok: false, error: "Too many requests. Try again shortly." },

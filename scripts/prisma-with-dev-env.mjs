@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
- * Runs Prisma CLI against the **development** Neon branch:
- * `.env` → `.env.local` → `.env.development.local` (same order as `scripts/load-cli-env.ts`).
+ * Runs Prisma CLI against the **Studio OS development** database only:
+ * `.env` → `.env.local` → `.env.development.local` (later overrides).
  *
- * Use this instead of `db:migrate` when you need dev schema in sync without touching production.
+ * Always enforces `assert-db-target-safe.mjs --require-dev-marker` so
+ * migrate/seed cannot target Neon production (ep-icy-field-ahhobt3q).
  */
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
@@ -17,6 +18,19 @@ const brightlineRoot = join(__dirname, "..");
 dotenv.config({ path: join(brightlineRoot, ".env") });
 dotenv.config({ path: join(brightlineRoot, ".env.local"), override: true });
 dotenv.config({ path: join(brightlineRoot, ".env.development.local"), override: true });
+
+const guard = spawnSync(
+  process.execPath,
+  [join(brightlineRoot, "scripts/assert-db-target-safe.mjs"), "--require-dev-marker"],
+  {
+    cwd: brightlineRoot,
+    stdio: "inherit",
+    env: process.env,
+  }
+);
+if ((guard.status ?? 1) !== 0) {
+  process.exit(guard.status ?? 1);
+}
 
 const host = (() => {
   try {

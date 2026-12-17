@@ -16,6 +16,18 @@ dotenv.config({ path: join(brightlineRoot, ".env") });
 dotenv.config({ path: join(brightlineRoot, ".env.local"), override: true });
 dotenv.config({ path: join(brightlineRoot, ".env.production.local"), override: true });
 
+// Soft warning if this script is aimed at production (deploy path).
+try {
+  const host = new URL(process.env.DATABASE_URL ?? "").hostname;
+  if (host.includes("ep-icy-field-ahhobt3q")) {
+    console.warn(
+      "[db:migrate] WARNING: DATABASE_URL host is Neon production (ep-icy-field-ahhobt3q). Use db:migrate:dev for Studio OS development."
+    );
+  }
+} catch {
+  /* ignore */
+}
+
 const prismaArgs = process.argv.slice(2);
 if (prismaArgs.length === 0) {
   console.error("Usage: node scripts/prisma-with-local-env.mjs <prisma-args…>");

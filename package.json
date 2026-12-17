@@ -55,7 +55,13 @@
     "assets:backfill": "npx tsx scripts/assets-backfill.ts",
     "assets:backfill:prod": "BRIGHTLINE_ENV=production npx tsx scripts/assets-backfill.ts",
     "assets:coverage": "npx tsx scripts/assets-coverage.ts",
-    "assets:coverage:prod": "BRIGHTLINE_ENV=production npx tsx scripts/assets-coverage.ts"
+    "assets:coverage:prod": "BRIGHTLINE_ENV=production npx tsx scripts/assets-coverage.ts",
+    "db:guard": "node scripts/assert-db-target-safe.mjs --require-dev-marker",
+    "test:studio-os": "vitest run lib/modules lib/shared lib/contact lib/truth/truth.test.ts --exclude '**/*.db.integration.test.ts'",
+    "test:studio-os:db": "node scripts/assert-db-target-safe.mjs --require-dev-marker && vitest run lib/modules/onboarding/day05.db.integration.test.ts lib/modules/assets/day06.db.integration.test.ts lib/modules/galleries/day07.db.integration.test.ts lib/modules/studio-ai/day08.db.integration.test.ts lib/modules/automation/day09.db.integration.test.ts lib/modules/analytics/day10.db.integration.test.ts lib/modules/automation/day11.db.integration.test.ts",
+    "test:studio-os:ai-eval": "vitest run lib/modules/studio-ai/eval/runner.test.ts",
+    "studio-os:ingest": "node scripts/assert-db-target-safe.mjs --require-dev-marker && npx tsx scripts/studio-os-ingest.ts",
+    "studio-os:automations": "node scripts/assert-db-target-safe.mjs --require-dev-marker && npx tsx scripts/studio-os-automations.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.990.0",
@@ -85,7 +91,7 @@
     "react-easy-crop": "^5.5.7",
     "resend": "^6.24.0",
     "server-only": "^0.0.1",
-    "sharp": "^0.35.4",
+    "sharp": "0.35.6",
     "stripe": "^22.1.0",
     "yet-another-react-lightbox": "^3.28.0",
     "zod": "^3.24.4"

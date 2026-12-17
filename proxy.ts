@@ -72,11 +72,16 @@ export async function proxy(request: NextRequest) {
     return withCsp(request, res, nonce, csp);
   }
 
+  // Exact segment boundaries — do NOT treat `/api/studio-os/*` as `/api/studio*`.
+  const isStudioOperatorApi =
+    pathname === "/api/studio" || pathname.startsWith("/api/studio/");
+  const isStudioOperatorPage =
+    pathname === "/studio" || pathname.startsWith("/studio/");
   const isOperatorPath =
     pathname.startsWith("/admin") ||
     pathname.startsWith("/api/admin") ||
-    pathname.startsWith("/studio") ||
-    pathname.startsWith("/api/studio");
+    isStudioOperatorPage ||
+    isStudioOperatorApi;
 
   if (!isOperatorPath) {
     const res = NextResponse.next({ request: { headers: requestHeaders } });
@@ -105,7 +110,7 @@ export async function proxy(request: NextRequest) {
     return withCsp(request, res, nonce, csp);
   }
 
-  if (pathname.startsWith("/api/admin") || pathname.startsWith("/api/studio")) {
+  if (pathname.startsWith("/api/admin") || isStudioOperatorApi) {
     const res = NextResponse.json(
       {
         ok: false,

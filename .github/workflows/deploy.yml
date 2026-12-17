@@ -23,12 +23,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Apply Prisma migrations
-        run: npx prisma migrate deploy
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          DIRECT_URL: ${{ secrets.DIRECT_URL || secrets.DATABASE_URL }}
-
+      # Schema migrations are gated: use workflow_dispatch prod-migrate.yml (or
+      # equivalent) after human review. Do not migrate on every main deploy.
       - name: Build Next.js
         run: npm run build
         env:

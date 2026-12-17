@@ -101,6 +101,16 @@ enum MediaVisibility {
   PUBLIC
 }
 
+/// Studio OS Day 6 — asset processing lifecycle (aligns with AssetLifecycleStatus).
+enum StudioMediaProcessingStatus {
+  PENDING
+  UPLOADING
+  UPLOADED
+  PROCESSING
+  READY
+  FAILED
+}
+
 enum MediaOrientation {
   LANDSCAPE
   PORTRAIT
@@ -156,6 +166,37 @@ enum StudioInvoiceStatus {
   OVERDUE
   CANCELED
   VOID
+}
+
+/// Studio OS Day 3 — transactional outbox for external side effects.
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+  DEAD
+}
+
+/// Studio OS Day 3 — media derivative kinds (thumb/web/archive/print/social).
+enum MediaDerivativeKind {
+  THUMB
+  WEB_FULL
+  ARCHIVE
+  PRINT
+  SOCIAL
+}
+
+enum ApprovalKind {
+  GALLERY_SELECTION
+  PACKAGE_FEEDBACK
+  DOCUMENT_SIGNATURE
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CHANGES_REQUESTED
 }
 
 enum ClientFollowUpStatus {
@@ -875,6 +916,8 @@ model StudioProject {
   formSubmissions        FormSubmission[]
   ledgerAdjustments      AccountingLedgerAdjustment[]
   accountingNotes        AccountingNote[]
+  studioApprovals        StudioApproval[]
+  studioDeliveryPackages StudioDeliveryPackage[]
 
   @@index([published])
   @@index([featured])
@@ -1027,6 +1070,8 @@ model StudioClient {
   projects   StudioProject[]
   invoices   StudioInvoice[]
   deliveryPackages DeliveryPackage[]
+  studioGalleries StudioGallery[]
+  studioDeliveryPackages StudioDeliveryPackage[]
   followUpSchedules FollowUpSchedule[]
   StudioLead StudioLead[]
   emailThreads StudioEmailThread[]
@@ -1396,7 +1441,10 @@ model StudioLead {
   company            String?
   email              String
   phone              String?
+  /// Business attribution (website_contact, admin_manual, etc.). Not unique.
   inquirySource      String?
+  /// Submission idempotency key (nullable unique). Concurrent-safe duplicate prevention.
+  idempotencyKey     String?    @unique
   serviceType        String?
   budgetRange        String?
   timeline           String?
@@ -1415,11 +1463,73 @@ model StudioLead {
   convertedProject StudioProject? @relation(fields: [convertedProjectId], references: [id], onDelete: SetNull)
   legacyLead       Lead?          @relation("LegacyLeadToStudioLead")
   emailThreads     StudioEmailThread[]
+  aiExecutions     StudioAiExecution[]
 
   @@index([status])
   @@index([followUpDate])
   @@index([convertedClientId])
   @@index([convertedProjectId])
+  @@index([inquirySource])
+}
+
+/// Studio OS Day 8 — AI execution + human review (CRM-scoped; not WorkProject AiInvocation).
+enum StudioAiTaskType {
+  INQUIRY_ANALYSIS
+  QUALIFICATION_ASSIST
+  PROJECT_BRIEF
+}
+
+enum StudioAiExecutionStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum StudioAiReviewStatus {
+  PENDING_REVIEW
+  ACCEPTED
+  EDITED
+  REJECTED
+  SUPERSEDED
+}
+
+model StudioAiExecution {
+  id                 String                  @id @default(cuid())
+  leadId             String
+  projectId          String?
+  taskType           StudioAiTaskType
+  provider           String
+  model              String?
+  promptId           String
+  promptVersion      Int
+  schemaVersion      Int                     @default(1)
+  inputFingerprint   String
+  status             StudioAiExecutionStatus @default(PENDING)
+  reviewStatus       StudioAiReviewStatus    @default(PENDING_REVIEW)
+  resultJson         Json?
+  editedJson         Json?
+  acceptedFields     Json?
+  actorId            String?
+  reviewedBy         String?
+  reviewedAt         DateTime?
+  correlationId      String?
+  promptTokens       Int?
+  completionTokens   Int?
+  latencyMs          Int?
+  costEstimateUsd    Decimal?                @db.Decimal(12, 6)
+  errorCategory      String?
+  createdAt          DateTime                @default(now())
+  completedAt        DateTime?
+
+  lead StudioLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId, createdAt])
+  @@index([status])
+  @@index([reviewStatus])
+  @@index([inputFingerprint])
+  @@index([taskType, createdAt])
 }
 
 model StudioEmailAccount {
@@ -1532,17 +1642,29 @@ model StudioMedia {
   projectId              String
   filename               String
   filenameBase           String
-  r2KeyFull              String
+  /// Nullable until source object is verified (PENDING/UPLOADING).
+  r2KeyFull              String?
   r2KeyThumb             String?
-  urlFull                String
+  /// Nullable until source object is verified.
+  urlFull                String?
   urlThumb               String?
+  mimeType               String?
+  byteSize               Int?
+  /// SHA-256 hex of source bytes; unique per project when set (idempotent ingest).
+  contentSha256          String?
   width                  Int?
   height                 Int?
   orientation            MediaOrientation?
+  captureAt              DateTime?
   altText                String?
   description            String?
   tagsCsv                String?
   visibility             MediaVisibility   @default(INTERNAL)
+  processingStatus       StudioMediaProcessingStatus @default(PENDING)
+  processingAttempts     Int               @default(0)
+  processingError        String?
+  lastProcessedAt        DateTime?
+  uploadBatchId          String?
   isHeroCandidate        Boolean           @default(false)
   isHeroSelected         Boolean           @default(false)
   isApprovedForWork      Boolean           @default(false)
@@ -1560,9 +1682,14 @@ model StudioMedia {
   heroForProjects        StudioProject[]      @relation("StudioProjectHeroStudioMedia")
   heroForWorkCaseStudies WorkCaseStudy[]      @relation("WorkCaseStudyHeroStudioMedia")
   billedOnLineItems      StudioInvoiceLineItemMedia[]
+  derivatives            StudioMediaDerivative[]
+  deliveryPackageItems   StudioDeliveryPackageItem[]
 
+  @@unique([projectId, contentSha256])
   @@index([projectId])
   @@index([visibility])
+  @@index([processingStatus])
+  @@index([uploadBatchId])
   @@index([isApprovedForWork])
   @@index([isApprovedForPortfolio])
   @@index([isFeatured])
@@ -1570,23 +1697,31 @@ model StudioMedia {
 
 // Studio OS (internal) — client delivery / proofing galleries.
 model StudioGallery {
-  id           String        @id @default(cuid())
-  projectId    String
-  title        String
-  galleryType  GalleryType
-  status       GalleryStatus @default(DRAFT)
-  accessCode   String?       @unique
-  passwordHash String?
-  sentAt       DateTime?
-  expiresAt    DateTime?
-  notes        String?
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  id                     String        @id @default(cuid())
+  projectId              String
+  clientId               String?
+  title                  String
+  galleryType            GalleryType
+  status                 GalleryStatus @default(DRAFT)
+  revision               Int           @default(1)
+  accessCode             String?       @unique
+  passwordHash           String?
+  sentAt                 DateTime?
+  publishedAt            DateTime?
+  expiresAt              DateTime?
+  selectionsSubmittedAt  DateTime?
+  clientFeedback         String?
+  notes                  String?
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @updatedAt
 
   project StudioProject        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  client  StudioClient?        @relation(fields: [clientId], references: [id], onDelete: SetNull)
   media   StudioGalleryMedia[]
+  deliveryPackages StudioDeliveryPackage[]
 
   @@index([projectId])
+  @@index([clientId])
   @@index([status])
   @@index([galleryType])
   @@index([sentAt])
@@ -1599,7 +1734,9 @@ model StudioGalleryMedia {
   galleryId      String
   mediaId        String
   sortOrder      Int      @default(0)
+  /// none | selected | rejected
   selectionState String?
+  feedback       String?
   createdAt      DateTime @default(now())
 
   gallery StudioGallery @relation(fields: [galleryId], references: [id], onDelete: Cascade)
@@ -1608,6 +1745,52 @@ model StudioGalleryMedia {
   @@unique([galleryId, mediaId])
   @@index([galleryId, sortOrder])
   @@index([mediaId])
+}
+
+/// Studio OS Day 7 — delivery packages for approved StudioMedia (not WorkProject DeliveryPackage).
+enum StudioDeliveryStatus {
+  DRAFT
+  READY
+  PUBLISHED
+  ARCHIVED
+}
+
+model StudioDeliveryPackage {
+  id              String               @id @default(cuid())
+  studioProjectId String
+  studioClientId  String?
+  galleryId       String?
+  galleryRevision Int?
+  title           String
+  status          StudioDeliveryStatus @default(DRAFT)
+  accessToken     String               @unique
+  publishedAt     DateTime?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  project StudioProject              @relation(fields: [studioProjectId], references: [id], onDelete: Cascade)
+  client  StudioClient?              @relation(fields: [studioClientId], references: [id], onDelete: SetNull)
+  gallery StudioGallery?             @relation(fields: [galleryId], references: [id], onDelete: SetNull)
+  items   StudioDeliveryPackageItem[]
+
+  @@index([studioProjectId])
+  @@index([studioClientId])
+  @@index([galleryId])
+  @@index([status])
+}
+
+model StudioDeliveryPackageItem {
+  id                    String   @id @default(cuid())
+  studioDeliveryPackageId String
+  studioMediaId         String
+  sortOrder             Int      @default(0)
+  createdAt             DateTime @default(now())
+
+  package StudioDeliveryPackage @relation(fields: [studioDeliveryPackageId], references: [id], onDelete: Cascade)
+  media   StudioMedia           @relation(fields: [studioMediaId], references: [id], onDelete: Cascade)
+
+  @@unique([studioDeliveryPackageId, studioMediaId])
+  @@index([studioMediaId])
 }
 
 // Studio OS (internal) — long-form case study tied 1:1 to canonical StudioProject.
@@ -2291,4 +2474,137 @@ model PlatformSsoExchangeNonce {
   @@index([expiresAt])
   @@index([audience, consumedAt])
   @@map("platform_sso_exchange_nonces")
+}
+
+/// Studio OS Day 3 — transactional outbox (docs/ADR-005). Day 9: idempotency + lease.
+model DomainOutbox {
+  id             String       @id @default(cuid())
+  eventType      String
+  schemaVersion  Int          @default(1)
+  aggregateType  String
+  aggregateId    String
+  correlationId  String
+  causationId    String?
+  /// Stable key for at-least-once publish dedupe (unique when set).
+  idempotencyKey String?      @unique
+  payload        Json
+  status         OutboxStatus @default(PENDING)
+  attempts       Int          @default(0)
+  nextAttemptAt  DateTime?
+  leaseUntil     DateTime?
+  lastError      String?
+  createdAt      DateTime     @default(now())
+  processedAt    DateTime?
+
+  automationRuns StudioAutomationRun[]
+
+  @@index([status, nextAttemptAt])
+  @@index([aggregateType, aggregateId])
+  @@index([correlationId])
+  @@index([eventType, createdAt])
+}
+
+/// Studio OS Day 9 — per-workflow automation execution (one event → N runs).
+enum StudioAutomationRunStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+  RETRY_SCHEDULED
+  DEAD_LETTER
+  CANCELLED
+}
+
+model StudioAutomationRun {
+  id               String                     @id @default(cuid())
+  outboxEventId    String
+  workflowId       String
+  workflowVersion  Int                        @default(1)
+  status           StudioAutomationRunStatus  @default(PENDING)
+  attemptCount     Int                        @default(0)
+  maxAttempts      Int                        @default(5)
+  /// Unique per event+workflow — prevents duplicate successful side effects.
+  idempotencyKey   String                     @unique
+  startedAt        DateTime?
+  completedAt      DateTime?
+  nextRetryAt      DateTime?
+  leaseUntil       DateTime?
+  lastErrorCategory String?
+  resultMeta       Json?
+  correlationId    String?
+  createdAt        DateTime                   @default(now())
+  updatedAt        DateTime                   @updatedAt
+
+  outboxEvent DomainOutbox @relation(fields: [outboxEventId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextRetryAt])
+  @@index([workflowId, createdAt])
+  @@index([outboxEventId])
+  @@index([correlationId])
+}
+
+/// Studio OS Day 11 — durable webhook replay protection (survives restarts / multi-worker).
+model StudioWebhookReplay {
+  id         String   @id @default(cuid())
+  scope      String
+  eventId    String
+  receivedAt DateTime @default(now())
+  /// Optional correlation for ops (never store signature secrets).
+  meta       Json?
+
+  @@unique([scope, eventId])
+  @@index([receivedAt])
+}
+
+/// Studio OS Day 11 — durable outbound integration delivery idempotency.
+model StudioIntegrationDelivery {
+  id             String   @id @default(cuid())
+  channel        String
+  idempotencyKey String   @unique
+  status         String   @default("DELIVERED")
+  resultMeta     Json?
+  createdAt      DateTime @default(now())
+
+  @@index([channel, createdAt])
+}
+
+/// Studio OS Day 3 — derivative object keys for a StudioMedia row.
+model StudioMediaDerivative {
+  id        String              @id @default(cuid())
+  mediaId   String
+  kind      MediaDerivativeKind
+  r2Key     String
+  width     Int?
+  height    Int?
+  bytes     Int?
+  createdAt DateTime            @default(now())
+
+  media StudioMedia @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@unique([mediaId, kind])
+  @@index([r2Key])
+}
+
+/// Studio OS Day 3 — unified approval record (gallery/package/document).
+model StudioApproval {
+  id              String         @id @default(cuid())
+  kind            ApprovalKind
+  status          ApprovalStatus @default(PENDING)
+  projectId       String?
+  galleryId       String?
+  galleryRevision Int?
+  packageId       String?
+  actorType       String
+  actorId         String?
+  /// Concurrent-safe duplicate prevention for submit/decide retries.
+  idempotencyKey  String?        @unique
+  payload         Json?
+  createdAt       DateTime       @default(now())
+  decidedAt       DateTime?
+
+  project StudioProject? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, status])
+  @@index([galleryId])
+  @@index([packageId])
 }

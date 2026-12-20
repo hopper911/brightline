@@ -113,6 +113,13 @@ export const MIROTECH_OPS_LINKS: StudioOpsToolLink[] = [
     permission: "mirotech.project.read",
   },
   {
+    label: "Editorial OS",
+    description: "Manage MiroTech journal articles, AI-assisted content generation, editorial workflows, and publishing.",
+    href: "https://mirotech.solutions/admin/editorial",
+    permission: "mirotech.project.read",
+    external: true,
+  },
+  {
     label: "Mirotech dashboard (SSO)",
     description: "Cross-domain staff SSO when configured",
     href: "/api/admin/platform/sso/start?target=mirotech&returnTo=/admin",

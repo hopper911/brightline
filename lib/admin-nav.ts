@@ -114,6 +114,12 @@ export const DEFAULT_ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     items: [
       { id: "mirotech_hub", label: "Mirotech hub", href: "/admin/mirotech", visible: true },
       {
+        id: "mirotech_editorial",
+        label: "Editorial OS",
+        href: "https://mirotech.solutions/admin/editorial",
+        visible: true,
+      },
+      {
         id: "mirotech_dashboard",
         label: "Dashboard",
         href: "/api/admin/mirotech/handoff?next=/admin",

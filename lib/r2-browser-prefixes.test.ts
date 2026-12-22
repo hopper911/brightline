@@ -74,7 +74,8 @@ describe("r2-browser-prefixes", () => {
     });
     const site = targets.filter((t) => t.vault === "mirotech-site").map((t) => t.prefix);
     const brightline = targets.filter((t) => t.vault === "brightline").map((t) => t.prefix);
-    expect(site).toEqual(["projects/", "journal/", "resume/", "site/"]);
+    // `_trash/` is the trash quarantine prefix defined in lib/r2-vaults-shared.ts.
+    expect(site).toEqual(["projects/", "journal/", "resume/", "site/", "_trash/"]);
     expect(brightline).toEqual([
       "portfolio/arc/",
       "portfolio/cam/",
@@ -96,7 +97,7 @@ describe("r2-browser-prefixes", () => {
     expect(targets.some((t) => t.prefix === "portfolio/cor/" && t.vault === "brightline")).toBe(
       true
     );
-    expect(targets.filter((t) => t.vault === "mirotech-site")).toHaveLength(4);
+    expect(targets.filter((t) => t.vault === "mirotech-site")).toHaveLength(5);
   });
 
   it("architecture pillar under Mirotech is coerced so list still hits mirotech/", () => {

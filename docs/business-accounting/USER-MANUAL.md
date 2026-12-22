@@ -30,7 +30,7 @@ The registration list supports search, status, jurisdiction, entity, and verific
 
 1. Open **Documents**.
 2. Choose a title, category, entity or brand, and file.
-3. Upload the file. Files that fail validation stay in quarantine with status Rejected.
+3. Upload the file. Validated files stay in quarantine until you choose **Release from quarantine**. Files that fail validation stay in quarantine with status Rejected and cannot be released. Accountants and export packages receive released documents only.
 4. Open a document to view versions and access history, archive it, set expiration and retention, or share a restricted document with accountants.
 
 ## Organize historical expenses

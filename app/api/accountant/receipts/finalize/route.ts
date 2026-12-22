@@ -28,6 +28,12 @@ const Body = z.object({
 export async function POST(req: Request) {
   const ctx = await getAccountantPortalContextFromRequest(req);
   if (!ctx) return NextResponse.json({ ok: false, error: "Unauthorized." }, { status: 401 });
+  if (ctx.kind === "accountant") {
+    return NextResponse.json(
+      { ok: false, error: "Accountant receipt uploads are disabled because malware scanning is unavailable. Upload a document through Business documents so the owner can review it in quarantine, or ask the owner to upload the receipt." },
+      { status: 403 }
+    );
+  }
   try {
     assertPermission(ctx, "canUploadReceipts");
   } catch (e: unknown) {

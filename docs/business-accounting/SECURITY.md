@@ -23,11 +23,13 @@
 ## Files
 
 - Uploads check file extension, declared type, size limit of 15 MB, filename, and file signature.
-- Files that fail validation are stored under a quarantine path with status `REJECTED` and cannot be downloaded by accountants or restored to available status.
+- Validated uploads stay `QUARANTINED` until the owner releases them. Accountants cannot download quarantined documents, and export packages exclude them.
+- Files that fail validation are stored under a quarantine path with status `REJECTED` and cannot be downloaded by accountants, released, or restored to available status.
+- Direct accountant receipt uploads through `/api/accountant/receipts/upload-url` and `/api/accountant/receipts/finalize` are disabled for accountant sessions because those records have no quarantine state.
 - File names are sanitized, and path traversal in storage keys is rejected.
 - `/api/accountant/download` signs a URL only when the key belongs to a receipt, document, expense, invoice, or business document that the caller may access. Keys that match no record are refused.
 - Receipt finalization reads the stored object and checks its signature and size against the declared upload. A key that is already recorded is refused.
-- Malware scanning is not available and is deferred.
+- Malware scanning is not available. Owner release from quarantine is the control before a document becomes available to accountants or exports.
 
 ## Exports
 

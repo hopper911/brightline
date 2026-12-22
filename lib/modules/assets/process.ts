@@ -1,4 +1,4 @@
-import sharp from "sharp";
+import sharp, { type Metadata as SharpMetadata } from "sharp";
 import { createHash } from "node:crypto";
 import {
   DERIVATIVE_SPECS,
@@ -77,7 +77,7 @@ export async function processSourceImage(
   const started = Date.now();
   const contentSha256 = createHash("sha256").update(source).digest("hex");
 
-  let meta: sharp.Metadata;
+  let meta: SharpMetadata;
   try {
     meta = await sharp(source, {
       failOn: "none",

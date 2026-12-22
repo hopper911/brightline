@@ -48,7 +48,7 @@ function paragraphs(body: string) {
 }
 
 function renderBodyBlock(block: string) {
-  const heading = block.match(/^(#{1,3})\s+(.+)$/s);
+  const heading = block.match(/^(#{1,3})\s+([\s\S]+)$/);
   if (heading) {
     const level = heading[1]!.length;
     const text = heading[2]!.trim();

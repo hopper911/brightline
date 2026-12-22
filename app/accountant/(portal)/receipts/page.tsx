@@ -43,7 +43,12 @@ export default async function AccountantReceiptsPage() {
         <p className="mt-1 text-sm text-white/55">Private files attached to the accounting ledger.</p>
       </header>
 
-      {ctx.permissions.canUploadReceipts ? <ReceiptUploader /> : null}
+      {ctx.permissions.canUploadReceipts && ctx.kind === "owner" ? <ReceiptUploader /> : null}
+      {ctx.kind === "accountant" && ctx.permissions.canUploadReceipts ? (
+        <p className="rounded-xl border border-white/10 px-4 py-3 text-sm text-white/60">
+          Direct receipt uploads are disabled because malware scanning is unavailable. Upload files on Business documents, where they stay in quarantine until the owner releases them.
+        </p>
+      ) : null}
 
       <div className="overflow-x-auto rounded-2xl border border-white/10">
         <table className="min-w-full text-left text-sm">

@@ -4,28 +4,34 @@ Production release requires owner approval. No production migration, deployment,
 
 ## Completed in development
 
-- [x] Feature branch `feat/business-accounting-center` based on `06e9c0e`.
+- [x] Feature branch `feat/business-accounting-center`, with local checkpoint commit `1344080`.
 - [x] Isolated local database `brightline_business_accounting_dev`.
-- [x] Production endpoint `ep-gentle-surf-axdeb8ho` added to the database guard.
-- [x] Additive migration applied to the development database and rehearsed on a separate local database.
-- [x] Demonstration brands MiroTech Solutions and Bright Line Photography created locally.
-- [x] 25 requested test scenarios passed.
-- [x] Production build passed.
-- [x] Owner and accountant pages loaded locally with an owner session.
-- [x] Anonymous access to owner and accountant pages and download APIs was denied.
+- [x] Production endpoints `ep-icy-field-ahhobt3q` and `ep-gentle-surf-axdeb8ho` blocked by the database guard.
+- [x] `package-lock.json` matches `package.json`, and `npm ci` succeeds from a clean installation.
+- [x] `.vercelignore` includes accountant portal files required by the Accounting & Compliance Center.
+- [x] Deployment artifact built locally with the required accounting and accountant routes.
+- [x] TypeScript: 0 errors.
+- [x] ESLint: 0 errors.
+- [x] Full Vitest suite passed, including the R2 prefix tests.
+- [x] Development bootstrap and upgrade rehearsals matched the Prisma schema.
+- [x] Row-level security checked with non-superuser roles.
+- [x] Quarantine and owner release for uploaded business documents.
+- [x] Direct accountant receipt uploads restricted.
+- [x] Invitation, authenticator, session, and scope tests passed.
+- [x] Financial integrity tests passed.
+- [ ] Playwright owner and accountant workflows passed. Last run: 16 passed, 1 failed because of the accountant login rate limit, and 5 did not run.
 
 ## Required before production
 
 - [ ] Owner approval for production migration and deployment.
 - [ ] Production backup and restore check.
-- [ ] Decide how the accountant portal is included in deployment. `.vercelignore` excludes accountant portal files from CLI uploads.
-- [ ] Confirm `ACCOUNTANT_SESSION_SECRET` is set in production.
-- [ ] Verify business document storage against the production R2 bucket in a non-production environment.
-- [ ] Resolve or accept the existing TypeScript errors, the existing lint error, and the 2 failing R2 prefix tests.
-- [ ] Resolve the committed dependency lockfile mismatch that causes `npm ci` to fail.
-- [ ] Review the migration with `prisma migrate diff` after applying it.
+- [ ] Confirm `ACCOUNTANT_SESSION_SECRET` and the other required environment variables are set in production.
+- [ ] Confirm the production application database role has access under row-level security.
+- [ ] Verify business document storage against a dedicated private development R2 bucket.
+- [ ] Decide whether malware scanning will be added. Until then, owner release from quarantine remains required, and direct accountant receipt uploads stay disabled.
+- [ ] Verify deployment artifacts include the accountant portal.
 - [ ] Decide whether to load demonstration brands in production.
-- [ ] Review changes before committing. Changes are currently uncommitted.
+- [ ] Review and commit the hardening changes if the owner wants them committed.
 
 ## Feature classification
 
@@ -37,13 +43,13 @@ Production release requires owner approval. No production migration, deployment,
 | Financial accounts, transactions, categories, assets | VERIFIED WORKING |
 | Historical CSV imports and duplicate detection | VERIFIED WORKING |
 | Private document vault and authorized downloads | VERIFIED WORKING with local storage; live R2 IMPLEMENTED BUT NOT VERIFIED |
-| Tax year workspaces and compliance calendar | IMPLEMENTED BUT NOT VERIFIED in the browser beyond page load |
+| Document quarantine and owner release | VERIFIED WORKING |
+| Tax year workspaces and compliance calendar | VERIFIED in integration tests and in the owner browser workflow |
 | Entity-scoped accountant access, invitations, revocation | VERIFIED WORKING |
-| Accountant TOTP | IMPLEMENTED BUT NOT VERIFIED by an automated login test |
+| Accountant authenticator login | VERIFIED WORKING in automated tests |
 | Accountant requests | VERIFIED WORKING |
 | Accountant export package and CSV formula protection | VERIFIED WORKING |
-| Admin navigation entry | VERIFIED WORKING |
-| Malware scanning | DEFERRED |
+| Malware scanning | UNAVAILABLE; quarantine and owner release are enforced |
 | Bank and payment processor integrations | DEFERRED |
 | External notifications | DEFERRED |
 | Automatic tax calculations, depreciation, and filings | DEFERRED |

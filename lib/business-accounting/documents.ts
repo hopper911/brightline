@@ -10,6 +10,14 @@ import { buildBusinessDocumentKey, putPrivateObject, sha256 } from "./storage";
 
 export const DOCUMENT_CATEGORIES = Object.keys(DOCUMENT_CATEGORY_LABELS) as DocumentCategory[];
 
+/** Malware scanning is unavailable, so validated uploads wait for an explicit owner release. */
+export const PENDING_RELEASE_REASON =
+  "Validated and held in quarantine until the owner releases it. Malware scanning is unavailable.";
+
+export function isPendingRelease(doc: { storageStatus: string; quarantineReason: string | null }): boolean {
+  return doc.storageStatus === "QUARANTINED" && doc.quarantineReason === PENDING_RELEASE_REASON;
+}
+
 function text(value: unknown, max = 500): string | null {
   if (typeof value !== "string") return null;
   const t = value.trim();
@@ -47,7 +55,14 @@ export async function uploadBusinessDocument(input: UploadInput) {
   const category = parseDocumentCategory(input.category);
   const validation = validateUpload({ fileName: input.fileName, declaredType: input.contentType, bytes: input.bytes });
   const restricted = category === "PERSONAL_TAX" || input.restricted === true || input.restricted === "on" || input.restricted === "true";
-  const storageKey = buildBusinessDocumentKey(validation.safeName, validation.ok ? "documents" : "quarantine");
+  const storageKey = buildBusinessDocumentKey(validation.safeName, "quarantine");
+  const storageStatus = validation.ok ? "QUARANTINED" : "REJECTED";
+  const quarantineReason = validation.ok ? PENDING_RELEASE_REASON : validation.reason;
+  if (input.versionOfDocumentId && !validation.ok) {
+    const current = await prisma.businessDocument.findUnique({ where: { id: input.versionOfDocumentId }, select: { id: true } });
+    if (!current) throw new BusinessRuleError("Document not found.", 404);
+    throw new BusinessRuleError(`The replacement file failed validation and was not saved: ${validation.reason} The current version is unchanged.`, 400);
+  }
   await putPrivateObject(storageKey, input.bytes, validation.ok ? validation.mimeType : "application/octet-stream");
 
   const taxYearRaw = text(input.taxYear, 4);
@@ -82,8 +97,8 @@ export async function uploadBusinessDocument(input: UploadInput) {
           sizeBytes: input.bytes.length,
           sha256: hash,
           currentVersion: nextVersion,
-          storageStatus: validation.ok ? "AVAILABLE" : "REJECTED",
-          quarantineReason: validation.ok ? null : validation.reason,
+          storageStatus,
+          quarantineReason,
           uploadedBy: input.uploadedBy ?? "owner",
         },
       });
@@ -107,8 +122,8 @@ export async function uploadBusinessDocument(input: UploadInput) {
       mimeType: validation.ok ? validation.mimeType : input.contentType || "application/octet-stream",
       sizeBytes: input.bytes.length,
       sha256: hash,
-      storageStatus: validation.ok ? "AVAILABLE" : "REJECTED",
-      quarantineReason: validation.ok ? null : validation.reason,
+      storageStatus,
+      quarantineReason,
       restricted,
       sharedWithAccountant: false,
       expiresAt: expiresRaw ? parseStrictDate(expiresRaw) : null,

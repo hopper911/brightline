@@ -30,6 +30,9 @@ export async function serveBusinessDocument(req: Request, id: string, audience: 
   if (ctx.kind === "owner" && doc.storageStatus === "REJECTED") {
     return NextResponse.json({ ok: false, error: "This file failed validation and is not available." }, { status: 409 });
   }
+  if (ctx.kind === "accountant" && doc.storageStatus !== "AVAILABLE") {
+    return NextResponse.json({ ok: false, error: "Not found." }, { status: 404 });
+  }
 
   const url = new URL(req.url);
   const versionParam = url.searchParams.get("version");

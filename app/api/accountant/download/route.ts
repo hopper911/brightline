@@ -63,7 +63,7 @@ async function keyBelongsToAuthorizedRecord(
   if (invoice) return scopeAllowsRecord(scope, invoice);
   if (businessDocument) {
     if (ctx.kind === "owner") return businessDocument.storageStatus !== "REJECTED";
-    return documentVisibleToScope(scope, businessDocument);
+    return businessDocument.storageStatus === "AVAILABLE" && documentVisibleToScope(scope, businessDocument);
   }
   if (version) {
     // Previous versions are available to the owner only.

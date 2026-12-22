@@ -14,7 +14,7 @@ import {
 import { loadAccountantScope, scopeAllowsRecord } from "./access";
 import { addRequestMessage, createAccountantInvitation, createAccountantRequest, revokeAccountantAccess, revokeAccountantSessions } from "./accountant-access";
 import { FORMATION_CHECKLIST } from "./constants";
-import { uploadBusinessDocument } from "./documents";
+import { PENDING_RELEASE_REASON, uploadBusinessDocument } from "./documents";
 import {
   assignBrandToEntity,
   createBrand,
@@ -343,6 +343,9 @@ export async function reviewTransactionAction(formData: FormData) {
     if (!tx) throw new BusinessRuleError("Transaction not found.", 404);
     const scope = await loadAccountantScope(ctx);
     if (!scopeAllowsRecord(scope, tx)) throw new BusinessRuleError("Transaction is outside your access.", 403);
+    if (ctx.kind === "accountant" && !ctx.permissions.canAddAccountingNotes) {
+      throw new BusinessRuleError("Your account cannot add review notes. Use a request to ask the owner for a change.", 403);
+    }
     if (ctx.kind === "accountant" && formData.get("categoryId") !== null && !ctx.permissions.canEditExpenseCategories && formData.has("categoryId")) {
       const requested = str(formData.get("categoryId"), 64);
       if (requested !== tx.categoryId) {
@@ -497,6 +500,9 @@ export async function updateAssetReviewAction(formData: FormData) {
     if (!asset) throw new BusinessRuleError("Asset not found.", 404);
     const scope = await loadAccountantScope(ctx);
     if (!scopeAllowsRecord(scope, asset)) throw new BusinessRuleError("Asset is outside your access.", 403);
+    if (ctx.kind === "accountant" && !ctx.permissions.canAddAccountingNotes) {
+      throw new BusinessRuleError("Your account cannot change depreciation review status.", 403);
+    }
     const status = String(formData.get("depreciationReviewStatus") ?? "");
     if (!["NOT_REVIEWED", "AWAITING_ACCOUNTANT", "REVIEWED"].includes(status)) throw new BusinessRuleError("Unknown review status.");
     await prisma.businessAsset.update({
@@ -545,6 +551,9 @@ export async function uploadDocumentAction(formData: FormData) {
     if (doc.storageStatus === "REJECTED") {
       return `The file was stored in quarantine and rejected: ${doc.quarantineReason}`;
     }
+    if (doc.storageStatus === "QUARANTINED") {
+      return "Document uploaded and held in quarantine. The owner must release it before it can be downloaded by an accountant or included in an export.";
+    }
   });
 }
 
@@ -558,13 +567,30 @@ export async function updateDocumentAction(formData: FormData) {
     if (action === "archive") {
       data.storageStatus = "ARCHIVED";
       data.archivedAt = new Date();
+    } else if (action === "release") {
+      const current = await prisma.businessDocument.findUnique({
+        where: { id },
+        select: { quarantineReason: true, storageStatus: true },
+      });
+      if (!current) throw new BusinessRuleError("Document not found.", 404);
+      if (current.storageStatus === "REJECTED" || (current.quarantineReason && current.quarantineReason !== PENDING_RELEASE_REASON)) {
+        throw new BusinessRuleError("A file that failed validation cannot be released. Upload a valid replacement.", 409);
+      }
+      if (current.storageStatus !== "QUARANTINED") {
+        throw new BusinessRuleError("Only a quarantined document can be released.", 409);
+      }
+      data.storageStatus = "AVAILABLE";
+      data.quarantineReason = null;
     } else if (action === "restore") {
       const current = await prisma.businessDocument.findUnique({ where: { id }, select: { quarantineReason: true, storageStatus: true } });
       if (!current) throw new BusinessRuleError("Document not found.", 404);
-      if (current.quarantineReason) {
+      if (current.storageStatus !== "ARCHIVED") {
+        throw new BusinessRuleError("Only an archived document can be restored.", 409);
+      }
+      if (current.quarantineReason && current.quarantineReason !== PENDING_RELEASE_REASON) {
         throw new BusinessRuleError("A file that failed validation cannot be restored. Upload a valid replacement.", 409);
       }
-      data.storageStatus = "AVAILABLE";
+      data.storageStatus = current.quarantineReason === PENDING_RELEASE_REASON ? "QUARANTINED" : "AVAILABLE";
       data.archivedAt = null;
     } else if (action === "share") {
       data.sharedWithAccountant = formData.get("sharedWithAccountant") === "on";
@@ -830,6 +856,10 @@ export async function startTotpAction(formData: FormData) {
   const ctx = await requirePortal();
   void formData;
   if (ctx.kind !== "accountant") finish("/accountant/settings", "error", "Multi-factor setup is available for accountant accounts.");
+  const current = await prisma.accountantAccess.findUnique({ where: { id: ctx.accountantAccess.id }, select: { totpEnabled: true } });
+  if (current?.totpEnabled) {
+    finish("/accountant/settings", "error", "Multi-factor authentication is already enabled. Disable it with a current authenticator code before setting it up again.");
+  }
   const secret = generateTotpSecret();
   await prisma.accountantAccess.update({
     where: { id: ctx.accountantAccess.id },

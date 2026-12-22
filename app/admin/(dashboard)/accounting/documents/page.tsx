@@ -144,7 +144,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
             {documents.map((d) => (
               <tr key={d.id}>
                 <Td>
-                  {d.storageStatus === "AVAILABLE" || d.storageStatus === "ARCHIVED" ? (
+                  {d.storageStatus === "AVAILABLE" || d.storageStatus === "ARCHIVED" || d.storageStatus === "QUARANTINED" ? (
                     <a href={`/api/admin/accounting/documents/${d.id}/download`} className="underline">
                       {d.title}
                     </a>
@@ -196,6 +196,16 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
                     <Link href={`${RETURN}?edit=${d.id}`} className={secondaryButtonClass}>
                       Details
                     </Link>
+                    {d.storageStatus === "QUARANTINED" ? (
+                      <form action={updateDocumentAction}>
+                        <input type="hidden" name="returnTo" value={RETURN} />
+                        <input type="hidden" name="id" value={d.id} />
+                        <input type="hidden" name="intent" value="release" />
+                        <button className={secondaryButtonClass} type="submit">
+                          Release from quarantine
+                        </button>
+                      </form>
+                    ) : null}
                     <form action={updateDocumentAction}>
                       <input type="hidden" name="returnTo" value={RETURN} />
                       <input type="hidden" name="id" value={d.id} />

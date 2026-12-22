@@ -24,7 +24,7 @@ const READ_ONLY_PERMISSIONS = {
   canUploadReceipts: false,
   canExportReports: true,
   canDownloadDocuments: true,
-  canAddAccountingNotes: true,
+  canAddAccountingNotes: false,
   canViewProjectFinancials: false,
   canEditExpenseCategories: false,
   canCreateExpenses: false,

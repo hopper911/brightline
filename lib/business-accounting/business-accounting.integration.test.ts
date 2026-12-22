@@ -53,6 +53,15 @@ const ownerScope: import("./access").AccountantScope = {
 };
 const PDF = Buffer.from("%PDF-1.4\n% synthetic test document\n%%EOF\n");
 
+/** Simulates the owner's explicit release of a validated upload from quarantine. */
+async function releaseDocument(id: string) {
+  const doc = await prisma.businessDocument.findUniqueOrThrow({ where: { id } });
+  if (doc.storageStatus !== "QUARANTINED" || doc.quarantineReason !== documents.PENDING_RELEASE_REASON) {
+    throw new Error("Only a validated quarantined document can be released.");
+  }
+  return prisma.businessDocument.update({ where: { id }, data: { storageStatus: "AVAILABLE", quarantineReason: null } });
+}
+
 const created = {
   entityIds: [] as string[],
   brandIds: [] as string[],
@@ -185,7 +194,7 @@ describe.sequential("Business, Accounting & Compliance Center", () => {
       jurisdiction: "New Jersey",
     });
     await expect(registrations.updateRegistration(reg.id, { status: "ACTIVE" }, { ownerConfirmed: true })).rejects.toThrow(/supporting document/i);
-    await documents.uploadBusinessDocument({
+    const evidence = await documents.uploadBusinessDocument({
       title: `${RUN} formation evidence`,
       category: "GOVERNMENT_REGISTRATIONS",
       fileName: "formation.pdf",
@@ -194,6 +203,9 @@ describe.sequential("Business, Accounting & Compliance Center", () => {
       legalEntityId: entityA,
       registrationId: reg.id,
     });
+    expect(evidence.storageStatus).toBe("QUARANTINED");
+    await expect(registrations.updateRegistration(reg.id, { status: "ACTIVE" }, { ownerConfirmed: true })).rejects.toThrow(/supporting document/i);
+    await releaseDocument(evidence.id);
     await expect(registrations.updateRegistration(reg.id, { status: "ACTIVE" }, { ownerConfirmed: false })).rejects.toThrow(/owner confirmation/i);
     const verified = await registrations.updateRegistration(reg.id, { status: "ACTIVE" }, { ownerConfirmed: true });
     expect(verified.status).toBe("ACTIVE");
@@ -201,7 +213,7 @@ describe.sequential("Business, Accounting & Compliance Center", () => {
     const history = await prisma.businessRegistrationStatusEvent.count({ where: { registrationId: reg.id } });
     expect(history).toBeGreaterThanOrEqual(2);
 
-    await documents.uploadBusinessDocument({
+    const entityEvidence = await documents.uploadBusinessDocument({
       title: `${RUN} entity formation`,
       category: "CORPORATE_RECORDS",
       fileName: "entity-formation.pdf",
@@ -209,6 +221,7 @@ describe.sequential("Business, Accounting & Compliance Center", () => {
       bytes: PDF,
       legalEntityId: entityA,
     });
+    await releaseDocument(entityEvidence.id);
     await expect(entities.updateLegalEntity(entityA, { formationStatus: "REGISTERED", verifiedLegalName: `${RUN} Entity A` })).rejects.toThrow(/owner confirmation/i);
     const entity = await entities.updateLegalEntity(
       entityA,
@@ -227,7 +240,11 @@ describe.sequential("Business, Accounting & Compliance Center", () => {
       bytes: PDF,
       legalEntityId: entityA,
     });
-    expect(doc.storageStatus).toBe("AVAILABLE");
+    expect(doc.storageStatus).toBe("QUARANTINED");
+    expect(doc.quarantineReason).toBe(documents.PENDING_RELEASE_REASON);
+    expect(doc.storageKey).toContain("/quarantine/");
+    const released = await releaseDocument(doc.id);
+    expect(released.storageStatus).toBe("AVAILABLE");
     expect(doc.storageKey.startsWith("accounting/business-documents/")).toBe(true);
     expect(doc.fileName).not.toContain("/");
     const stored = await storage.getPrivateObject(doc.storageKey);
@@ -410,7 +427,10 @@ describe.sequential("Business, Accounting & Compliance Center", () => {
       legalEntityId: entityA,
     });
     expect(receipt.transactionId).toBe(tx.id);
-    expect(receipt.storageStatus).toBe("AVAILABLE");
+    expect(receipt.storageStatus).toBe("QUARANTINED");
+    const quarantinedSummary = await transactions.loadFinancialSummary({ legalEntityId: entityA });
+    expect(quarantinedSummary.missingReceipts).toBe(before.missingReceipts);
+    await releaseDocument(receipt.id);
     const after = await transactions.loadFinancialSummary({ legalEntityId: entityA });
     expect(after.missingReceipts).toBe(before.missingReceipts - 1);
   });
@@ -478,6 +498,8 @@ describe.sequential("Business, Accounting & Compliance Center", () => {
     expect(perms.canEditExpenses).toBe(false);
     expect(perms.canCreateExpenses).toBe(false);
     expect(perms.canUploadReceipts).toBe(false);
+    expect(perms.canAddAccountingNotes).toBe(false);
+    expect(perms.canEditExpenseCategories).toBe(false);
     expect(perms.canViewInvoices).toBe(true);
     const grants = await prisma.accountantEntityGrant.findMany({ where: { accountantAccessId: accessRow.id } });
     expect(grants.map((g) => g.legalEntityId)).toEqual([entityA]);
@@ -530,7 +552,9 @@ describe.sequential("Business, Accounting & Compliance Center", () => {
       bytes: PDF,
       legalEntityId: entityA,
     });
-    expect(documents.documentVisibleToScope(scope, personal)).toBe(false);
+    await releaseDocument(personal.id);
+    const releasedPersonal = await prisma.businessDocument.findUniqueOrThrow({ where: { id: personal.id } });
+    expect(documents.documentVisibleToScope(scope, releasedPersonal)).toBe(false);
     await prisma.businessDocument.update({ where: { id: personal.id }, data: { sharedWithAccountant: true } });
     const shared = await prisma.businessDocument.findUniqueOrThrow({ where: { id: personal.id } });
     expect(documents.documentVisibleToScope(scope, shared)).toBe(true);

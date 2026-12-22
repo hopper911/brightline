@@ -4,6 +4,7 @@ import { StudioInvoiceStatus } from "@prisma/client";
 import { getAccountantPortalContext } from "@/lib/accountant/auth";
 import { prisma } from "@/lib/prisma";
 import { getFinanceOverview } from "@/lib/studio/finance";
+import { loadAccountantScope, scopeWhere } from "@/lib/business-accounting/access";
 import { ExportDownloadLink } from "./export-download-link";
 
 export const dynamic = "force-dynamic";
@@ -20,24 +21,42 @@ export default async function AccountantDashboardPage() {
   const ctx = await getAccountantPortalContext();
   if (!ctx) redirect("/accountant/login");
 
+  const scope = await loadAccountantScope(ctx);
+  const invoiceScope = scopeWhere(scope, "businessBrandId") as never;
+  const receiptScope = {
+    AND: [
+      scopeWhere(scope, "businessBrandId"),
+      { OR: [{ studioExpenseId: null }, { studioExpense: scopeWhere(scope, "businessBrandId") }] },
+    ],
+  } as never;
   const [overview, invoiceGroups, openAgg, overdueCount, recentReceipts] = await Promise.all([
-    getFinanceOverview(),
+    getFinanceOverview(null, {
+      recordScope: scopeWhere(scope, "businessBrandId"),
+      includeProjects: scope.unrestricted || (scope.includeUnassigned && ctx.permissions.canViewProjectFinancials),
+    }),
     prisma.studioInvoice.groupBy({
       by: ["status"],
+      where: invoiceScope,
       _count: { _all: true },
     }),
     prisma.studioInvoice.aggregate({
       where: {
-        balanceRemaining: { gt: 0 },
-        status: { notIn: [StudioInvoiceStatus.VOID, StudioInvoiceStatus.CANCELED] },
+        AND: [
+          invoiceScope,
+          {
+            balanceRemaining: { gt: 0 },
+            status: { notIn: [StudioInvoiceStatus.VOID, StudioInvoiceStatus.CANCELED] },
+          },
+        ],
       },
       _count: true,
       _sum: { balanceRemaining: true },
     }),
     prisma.studioInvoice.count({
-      where: { status: StudioInvoiceStatus.OVERDUE },
+      where: { AND: [invoiceScope, { status: StudioInvoiceStatus.OVERDUE }] },
     }),
     prisma.accountingReceipt.findMany({
+      where: receiptScope,
       orderBy: { createdAt: "desc" },
       take: 6,
       select: { id: true, fileName: true, r2Key: true, createdAt: true },

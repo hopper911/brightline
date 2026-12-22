@@ -1107,12 +1107,20 @@ model StudioPayment {
   project         StudioProject     @relation(fields: [projectId], references: [id], onDelete: Cascade)
   invoice         StudioInvoice?    @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
   accountingNotes AccountingNote[]
+  legalEntityId   String?
+  businessBrandId String?
+  ownershipContext String?
+  legalEntity     LegalEntity?   @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  businessBrand   BusinessBrand? @relation(fields: [businessBrandId], references: [id], onDelete: SetNull)
+  accountingTransactions AccountingTransaction[]
 
   @@index([date])
   @@index([projectId, date])
   @@index([type])
   @@index([invoiceId])
   @@index([recordStatus])
+  @@index([legalEntityId])
+  @@index([businessBrandId])
 }
 
 model StudioServiceTemplate {
@@ -1167,10 +1175,18 @@ model StudioInvoice {
   payments  StudioPayment[]
   generatedDocuments GeneratedDocument[]
   accountingNotes AccountingNote[]
+  legalEntityId   String?
+  businessBrandId String?
+  ownershipContext String?
+  legalEntity     LegalEntity?   @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  businessBrand   BusinessBrand? @relation(fields: [businessBrandId], references: [id], onDelete: SetNull)
+  accountingTransactions AccountingTransaction[]
 
   @@index([clientId])
   @@index([projectId])
   @@index([deliveryPackageId])
+  @@index([legalEntityId])
+  @@index([businessBrandId])
   @@index([stripeCheckoutSessionId])
   @@index([stripePaymentIntentId])
   @@index([stripeCustomerId])
@@ -1427,11 +1443,19 @@ model StudioExpense {
   studioClient      StudioClient?        @relation(fields: [studioClientId], references: [id], onDelete: SetNull)
   accountingNotes   AccountingNote[]
   accountingReceipts AccountingReceipt[]
+  legalEntityId   String?
+  businessBrandId String?
+  ownershipContext String?
+  legalEntity     LegalEntity?   @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  businessBrand   BusinessBrand? @relation(fields: [businessBrandId], references: [id], onDelete: SetNull)
+  accountingTransactions AccountingTransaction[]
 
   @@index([date])
   @@index([projectId, date])
   @@index([category])
   @@index([studioClientId])
+  @@index([legalEntityId])
+  @@index([businessBrandId])
 }
 
 // Studio OS (internal) — inbound lead tracking and conversion pointers.
@@ -2173,6 +2197,13 @@ model AccountantAccess {
   receipts          AccountingReceipt[]
   documents         AccountingDocument[]
   auditLogs         AccountantAuditLog[]
+  sessionVersion    Int       @default(0)
+  totpEnabled       Boolean   @default(false)
+  revokedAt         DateTime?
+  entityGrants      AccountantEntityGrant[]
+  invitations       AccountantInvitation[]
+  requests          AccountantRequest[]
+  requestMessages   AccountantRequestMessage[]
 
   @@index([isActive])
   @@index([accessExpiresAt])
@@ -2212,8 +2243,15 @@ model AccountingLedgerAdjustment {
   studioProject   StudioProject?   @relation(fields: [studioProjectId], references: [id], onDelete: SetNull)
   studioClient    StudioClient?    @relation(fields: [studioClientId], references: [id], onDelete: SetNull)
   accountingNotes AccountingNote[]
+  legalEntityId   String?
+  businessBrandId String?
+  ownershipContext String?
+  legalEntity     LegalEntity?   @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  businessBrand   BusinessBrand? @relation(fields: [businessBrandId], references: [id], onDelete: SetNull)
 
   @@index([transactionDate])
+  @@index([legalEntityId])
+  @@index([businessBrandId])
   @@index([studioProjectId])
   @@index([studioClientId])
   @@index([ledgerType])
@@ -2262,8 +2300,13 @@ model AccountingReceipt {
 
   studioExpense          StudioExpense?     @relation(fields: [studioExpenseId], references: [id], onDelete: SetNull)
   uploadedByAccountant   AccountantAccess?  @relation(fields: [uploadedByAccountantId], references: [id], onDelete: SetNull)
+  legalEntityId   String?
+  businessBrandId String?
+  legalEntity     LegalEntity?   @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  businessBrand   BusinessBrand? @relation(fields: [businessBrandId], references: [id], onDelete: SetNull)
 
   @@index([studioExpenseId])
+  @@index([legalEntityId])
   @@index([uploadedByAccountantId])
   @@index([createdAt])
 }
@@ -2281,9 +2324,14 @@ model AccountingDocument {
   createdAt               DateTime  @default(now())
 
   generatedByAccountant AccountantAccess? @relation(fields: [generatedByAccountantId], references: [id], onDelete: SetNull)
+  legalEntityId   String?
+  businessBrandId String?
+  legalEntity     LegalEntity?   @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  businessBrand   BusinessBrand? @relation(fields: [businessBrandId], references: [id], onDelete: SetNull)
 
   @@index([kind])
   @@index([createdAt])
+  @@index([legalEntityId])
 }
 
 model AccountantAuditLog {
@@ -2607,4 +2655,860 @@ model StudioApproval {
   @@index([projectId, status])
   @@index([galleryId])
   @@index([packageId])
+}
+
+// ─── Business, accounting & compliance center ────────────────────────────────
+
+enum LegalStructure {
+  UNDECIDED
+  PRE_FORMATION
+  SOLE_PROPRIETORSHIP
+  SINGLE_MEMBER_LLC
+  MULTI_MEMBER_LLC
+  CORPORATION
+  PARTNERSHIP
+}
+
+enum FormationStatus {
+  PROPOSED
+  PREPARING
+  SUBMITTED
+  REGISTERED
+  ACTIVE
+  SUSPENDED
+  DISSOLVED
+}
+
+enum ChecklistApplicability {
+  REQUIRED
+  NOT_APPLICABLE
+  AWAITING_PROFESSIONAL_REVIEW
+}
+
+enum ChecklistItemStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  BLOCKED
+}
+
+enum RegistrationStatus {
+  PLANNED
+  PREPARING
+  SUBMITTED
+  PENDING
+  ACTIVE
+  EXPIRED
+  REJECTED
+  WITHDRAWN
+}
+
+enum FinancialAccountType {
+  BUSINESS_CHECKING
+  BUSINESS_SAVINGS
+  CREDIT_CARD
+  PAYMENT_PROCESSOR
+  LOAN
+  OWNER_CONTRIBUTION
+  HISTORICAL_PERSONAL
+}
+
+enum FinancialAccountStatus {
+  ACTIVE
+  CLOSED
+  HISTORICAL
+}
+
+enum AccountingTransactionType {
+  INCOME
+  EXPENSE
+  REFUND
+  TRANSFER
+  OWNER_CONTRIBUTION
+  OWNER_DISTRIBUTION
+  LOAN_PAYMENT
+  EQUIPMENT_PURCHASE
+  STARTUP_EXPENSE
+  REIMBURSEMENT
+  PAYMENT_PROCESSING_FEE
+}
+
+enum TransactionReviewStatus {
+  UNREVIEWED
+  NEEDS_REVIEW
+  REVIEWED
+  QUESTION
+}
+
+enum ReconciliationStatus {
+  UNRECONCILED
+  RECONCILED
+  DISPUTED
+}
+
+enum OwnershipContext {
+  UNASSIGNED
+  PRE_FORMATION
+  PERSONAL_HISTORICAL
+  ENTITY
+}
+
+enum ImportBatchStatus {
+  UPLOADED
+  MAPPED
+  PREVIEWED
+  CONFIRMED
+  CANCELLED
+}
+
+enum DocumentCategory {
+  CORPORATE_RECORDS
+  GOVERNMENT_REGISTRATIONS
+  ACCOUNTING
+  BANKING
+  TAX_DOCUMENTATION
+  LEGAL
+  ASSETS
+  ACCOUNTANT_CORRESPONDENCE
+  PERSONAL_TAX
+}
+
+enum DocumentStorageStatus {
+  QUARANTINED
+  AVAILABLE
+  REJECTED
+  ARCHIVED
+}
+
+enum DocumentReviewStatus {
+  NOT_REVIEWED
+  IN_REVIEW
+  REVIEWED
+  NEEDS_CHANGES
+}
+
+enum TaxPreparationStatus {
+  NOT_STARTED
+  COLLECTING_DOCUMENTS
+  UNDER_REVIEW
+  MISSING_INFORMATION
+  READY_FOR_ACCOUNTANT
+  ACCOUNTANT_COMPLETED
+  FILED
+  ARCHIVED
+}
+
+enum ComplianceStatus {
+  OPEN
+  IN_PROGRESS
+  COMPLETED
+  AWAITING_PROFESSIONAL_REVIEW
+  NOT_APPLICABLE
+}
+
+enum AccountantRequestType {
+  MISSING_RECEIPT
+  UNCLEAR_EXPENSE_CLASSIFICATION
+  MISSING_BANK_STATEMENT
+  UNRECONCILED_TRANSACTION
+  MISSING_REGISTRATION_DOCUMENT
+  TAX_CLARIFICATION
+  HISTORICAL_EXPENSE_VERIFICATION
+}
+
+enum AccountantRequestStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING_ON_OWNER
+  RESOLVED
+  CLOSED
+}
+
+enum AssetDepreciationReviewStatus {
+  NOT_REVIEWED
+  AWAITING_ACCOUNTANT
+  REVIEWED
+}
+
+model LegalEntity {
+  id                     String          @id @default(cuid())
+  proposedName           String
+  verifiedLegalName      String?
+  description            String?
+  industry               String?
+  website                String?
+  formationJurisdiction  String?
+  formationDate          DateTime?
+  legalStructure         LegalStructure  @default(UNDECIDED)
+  formationStatus        FormationStatus @default(PROPOSED)
+  registrationIdentifier String?
+  maskedEin              String?
+  contactEmail           String?
+  contactPhone           String?
+  fiscalYearStartMonth   Int             @default(1)
+  isDemonstration        Boolean         @default(false)
+  registrationVerifiedAt DateTime?
+  registrationVerifiedBy String?
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+
+  brandAssignments       BusinessBrandAssignment[]
+  owners                 BusinessOwner[]
+  registeredAgents       RegisteredAgent[]
+  addresses              BusinessAddress[]
+  registrations          BusinessRegistration[]
+  taxProfile             BusinessTaxProfile?
+  changes                BusinessProfileChange[]
+  checklistItems         FormationChecklistItem[]
+  financialAccounts      FinancialAccount[]
+  transactions           AccountingTransaction[]
+  assets                 BusinessAsset[]
+  documents              BusinessDocument[]
+  taxYears               TaxYearWorkspace[]
+  obligations            ComplianceObligation[]
+  accountantGrants       AccountantEntityGrant[]
+  accountantRequests     AccountantRequest[]
+  exportPackages         AccountingExportPackage[]
+  importBatches          TransactionImportBatch[]
+  invoices               StudioInvoice[]
+  payments               StudioPayment[]
+  expenses               StudioExpense[]
+  ledgerAdjustments      AccountingLedgerAdjustment[]
+  receipts               AccountingReceipt[]
+  accountingDocuments    AccountingDocument[]
+
+  @@index([formationStatus])
+  @@index([proposedName])
+}
+
+model BusinessBrand {
+  id              String   @id @default(cuid())
+  name            String
+  slug            String   @unique
+  description     String?
+  industry        String?
+  website         String?
+  services        String?
+  isDemonstration Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  assignments          BusinessBrandAssignment[]
+  transactions         AccountingTransaction[]
+  financialAccounts    FinancialAccount[]
+  assets               BusinessAsset[]
+  documents            BusinessDocument[]
+  checklistItems       FormationChecklistItem[]
+  registrations        BusinessRegistration[]
+  accountantGrants     AccountantEntityGrant[]
+  accountantRequests   AccountantRequest[]
+  exportPackages       AccountingExportPackage[]
+  obligations          ComplianceObligation[]
+  importBatches        TransactionImportBatch[]
+  invoices             StudioInvoice[]
+  payments             StudioPayment[]
+  expenses             StudioExpense[]
+  ledgerAdjustments    AccountingLedgerAdjustment[]
+  receipts             AccountingReceipt[]
+  accountingDocuments  AccountingDocument[]
+
+  @@index([name])
+}
+
+model BusinessBrandAssignment {
+  id            String    @id @default(cuid())
+  brandId       String
+  legalEntityId String
+  effectiveFrom DateTime  @default(now())
+  effectiveTo   DateTime?
+  note          String?
+  createdAt     DateTime  @default(now())
+
+  brand       BusinessBrand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  legalEntity LegalEntity   @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+
+  @@index([brandId, effectiveTo])
+  @@index([legalEntityId])
+}
+
+model BusinessOwner {
+  id               String   @id @default(cuid())
+  legalEntityId    String
+  name             String
+  role             String?
+  ownershipPercent Decimal? @db.Decimal(5, 2)
+  notes            String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  legalEntity LegalEntity @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+
+  @@index([legalEntityId])
+}
+
+model RegisteredAgent {
+  id            String   @id @default(cuid())
+  legalEntityId String
+  name          String
+  organization  String?
+  addressLine1  String?
+  addressLine2  String?
+  city          String?
+  region        String?
+  postalCode    String?
+  country       String?  @default("US")
+  isCurrent     Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  legalEntity LegalEntity @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+
+  @@index([legalEntityId])
+}
+
+model BusinessAddress {
+  id            String   @id @default(cuid())
+  legalEntityId String
+  kind          String   @default("MAILING")
+  addressLine1  String
+  addressLine2  String?
+  city          String?
+  region        String?
+  postalCode    String?
+  country       String?  @default("US")
+  isCurrent     Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  legalEntity LegalEntity @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+
+  @@index([legalEntityId])
+}
+
+model BusinessTaxProfile {
+  id                     String   @id @default(cuid())
+  legalEntityId          String   @unique
+  taxClassification      String?
+  verificationStatus     String   @default("UNVERIFIED")
+  accountingMethodStatus String   @default("UNDETERMINED")
+  fiscalYearStartMonth   Int      @default(1)
+  notes                  String?
+  verifiedAt             DateTime?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  legalEntity LegalEntity @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+}
+
+model BusinessProfileChange {
+  id            String   @id @default(cuid())
+  legalEntityId String?
+  brandId       String?
+  field         String
+  previousValue String?
+  newValue      String?
+  changedBy     String   @default("owner")
+  createdAt     DateTime @default(now())
+
+  legalEntity LegalEntity? @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+
+  @@index([legalEntityId, createdAt])
+  @@index([brandId, createdAt])
+}
+
+model FormationChecklistItem {
+  id            String                 @id @default(cuid())
+  legalEntityId String?
+  brandId       String?
+  key           String
+  label         String
+  jurisdiction  String?
+  applicability ChecklistApplicability @default(AWAITING_PROFESSIONAL_REVIEW)
+  status        ChecklistItemStatus    @default(NOT_STARTED)
+  officialUrl   String?
+  notes         String?
+  sortOrder     Int                    @default(0)
+  completedAt   DateTime?
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
+
+  legalEntity LegalEntity?   @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  brand       BusinessBrand? @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@index([legalEntityId, sortOrder])
+  @@index([brandId])
+}
+
+model BusinessRegistration {
+  id                 String                 @id @default(cuid())
+  legalEntityId      String
+  brandId            String?
+  registrationType   String
+  governmentAgency   String?
+  jurisdiction       String
+  applicability      ChecklistApplicability @default(AWAITING_PROFESSIONAL_REVIEW)
+  status             RegistrationStatus     @default(PLANNED)
+  referenceNumber    String?
+  filingDate         DateTime?
+  effectiveDate      DateTime?
+  expirationDate     DateTime?
+  renewalDeadline    DateTime?
+  filingCost         Decimal?               @db.Decimal(12, 2)
+  officialWebsite    String?
+  assignedOwner      String?
+  accountantReview   String?
+  attorneyReview     String?
+  verified           Boolean                @default(false)
+  verificationDate   DateTime?
+  verifiedBy         String?
+  internalNotes      String?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  legalEntity LegalEntity                     @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  brand       BusinessBrand?                  @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  history     BusinessRegistrationStatusEvent[]
+  documents   BusinessDocument[]
+
+  @@index([legalEntityId, status])
+  @@index([jurisdiction])
+  @@index([renewalDeadline])
+  @@index([status])
+}
+
+model BusinessRegistrationStatusEvent {
+  id             String              @id @default(cuid())
+  registrationId String
+  fromStatus     RegistrationStatus?
+  toStatus       RegistrationStatus
+  note           String?
+  actor          String              @default("owner")
+  createdAt      DateTime            @default(now())
+
+  registration BusinessRegistration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+
+  @@index([registrationId, createdAt])
+}
+
+model FinancialAccount {
+  id               String                 @id @default(cuid())
+  nickname         String
+  institution      String?
+  accountType      FinancialAccountType
+  legalEntityId    String?
+  brandId          String?
+  currency         String                 @default("USD")
+  maskedIdentifier String?
+  openingDate      DateTime?
+  status           FinancialAccountStatus @default(ACTIVE)
+  notes            String?
+  lastReconciledAt DateTime?
+  reconciliationNotes String?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  legalEntity  LegalEntity?            @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  brand        BusinessBrand?          @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  transactions AccountingTransaction[]
+  importBatches TransactionImportBatch[]
+  documents    BusinessDocument[]
+
+  @@index([legalEntityId])
+  @@index([brandId])
+  @@index([status])
+}
+
+model ExpenseCategory {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  accountantRecommendation String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  transactions AccountingTransaction[]
+  assets       BusinessAsset[]
+
+  @@index([isActive, sortOrder])
+}
+
+model AccountingTransaction {
+  id                   String                    @id @default(cuid())
+  transactionDate      DateTime
+  amount               Decimal                   @db.Decimal(14, 2)
+  currency             String                    @default("USD")
+  type                 AccountingTransactionType
+  financialAccountId   String?
+  counterparty         String?
+  legalEntityId        String?
+  brandId              String?
+  projectId            String?
+  invoiceId            String?
+  paymentId            String?
+  expenseId            String?
+  categoryId           String?
+  businessPurpose      String?
+  taxAmount            Decimal?                  @db.Decimal(14, 2)
+  reviewStatus         TransactionReviewStatus   @default(UNREVIEWED)
+  reconciliationStatus ReconciliationStatus      @default(UNRECONCILED)
+  importSource         String                    @default("MANUAL")
+  importBatchId        String?
+  importFingerprint    String?
+  ownershipContext     OwnershipContext          @default(UNASSIGNED)
+  provenanceNote       String?
+  /// Linked records that duplicate an invoice payment or expense are excluded from totals.
+  countsTowardTotals   Boolean                   @default(true)
+  classificationQuestion String?
+  notes                String?
+  transferPairId       String?
+  createdAt            DateTime                  @default(now())
+  updatedAt            DateTime                  @updatedAt
+
+  financialAccount FinancialAccount?       @relation(fields: [financialAccountId], references: [id], onDelete: SetNull)
+  legalEntity      LegalEntity?            @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  brand            BusinessBrand?          @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  category         ExpenseCategory?        @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  invoice          StudioInvoice?          @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  payment          StudioPayment?          @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  expense          StudioExpense?          @relation(fields: [expenseId], references: [id], onDelete: SetNull)
+  importBatch      TransactionImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+  documents        BusinessDocument[]
+  assets           BusinessAsset[]
+
+  @@unique([financialAccountId, importFingerprint])
+  @@index([transactionDate])
+  @@index([legalEntityId, transactionDate])
+  @@index([brandId, transactionDate])
+  @@index([type])
+  @@index([reviewStatus])
+  @@index([reconciliationStatus])
+  @@index([ownershipContext])
+  @@index([invoiceId])
+  @@index([paymentId])
+  @@index([expenseId])
+}
+
+model TransactionImportBatch {
+  id                 String            @id @default(cuid())
+  fileName           String
+  sourceType         String
+  storageKey         String?
+  financialAccountId String?
+  legalEntityId      String?
+  brandId            String?
+  ownershipContext   OwnershipContext  @default(PRE_FORMATION)
+  status             ImportBatchStatus @default(UPLOADED)
+  headers            Json?
+  columnMapping      Json?
+  rowCount           Int               @default(0)
+  importedCount      Int               @default(0)
+  duplicateCount     Int               @default(0)
+  invalidCount       Int               @default(0)
+  fileHash           String
+  createdAt          DateTime          @default(now())
+  confirmedAt        DateTime?
+  updatedAt          DateTime          @updatedAt
+
+  financialAccount FinancialAccount?      @relation(fields: [financialAccountId], references: [id], onDelete: SetNull)
+  legalEntity      LegalEntity?           @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  brand            BusinessBrand?         @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  rows             TransactionImportRow[]
+  transactions     AccountingTransaction[]
+
+  @@index([fileHash])
+  @@index([status])
+  @@index([financialAccountId])
+}
+
+model TransactionImportRow {
+  id              String   @id @default(cuid())
+  batchId         String
+  rowNumber       Int
+  raw             Json
+  normalizedDate  DateTime?
+  normalizedAmount Decimal? @db.Decimal(14, 2)
+  description     String?
+  fingerprint     String?
+  validationError String?
+  isDuplicate     Boolean  @default(false)
+  missingInfo     String?
+  importedTransactionId String?
+  createdAt       DateTime @default(now())
+
+  batch TransactionImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@unique([batchId, rowNumber])
+  @@index([fingerprint])
+}
+
+model BusinessAsset {
+  id                       String                        @id @default(cuid())
+  name                     String
+  assetType                String
+  purchaseDate             DateTime?
+  purchasePrice            Decimal?                      @db.Decimal(14, 2)
+  vendor                   String?
+  brandId                  String?
+  legalEntityId            String?
+  manufacturer             String?
+  model                    String?
+  serialNumber             String?
+  businessUsePercent       Decimal?                      @db.Decimal(5, 2)
+  condition                String?
+  disposalDate             DateTime?
+  disposalProceeds         Decimal?                      @db.Decimal(14, 2)
+  depreciationReviewStatus AssetDepreciationReviewStatus @default(NOT_REVIEWED)
+  categoryId               String?
+  transactionId            String?
+  notes                    String?
+  createdAt                DateTime                   @default(now())
+  updatedAt                DateTime                   @updatedAt
+
+  brand       BusinessBrand?         @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  legalEntity LegalEntity?           @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  category    ExpenseCategory?       @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  transaction AccountingTransaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+  documents   BusinessDocument[]
+
+  @@index([legalEntityId])
+  @@index([brandId])
+  @@index([assetType])
+}
+
+model BusinessDocument {
+  id                  String                @id @default(cuid())
+  title               String
+  category            DocumentCategory
+  legalEntityId       String?
+  brandId             String?
+  taxYear             Int?
+  transactionId       String?
+  registrationId      String?
+  assetId             String?
+  financialAccountId  String?
+  requestId           String?
+  storageKey          String
+  fileName            String
+  mimeType            String
+  sizeBytes           Int
+  sha256              String?
+  storageStatus       DocumentStorageStatus @default(QUARANTINED)
+  quarantineReason    String?
+  reviewStatus        DocumentReviewStatus  @default(NOT_REVIEWED)
+  restricted          Boolean               @default(false)
+  sharedWithAccountant Boolean              @default(false)
+  expiresAt           DateTime?
+  renewalReminderAt   DateTime?
+  retentionPolicy     String?
+  archivedAt          DateTime?
+  currentVersion      Int                   @default(1)
+  uploadedBy          String                @default("owner")
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+
+  legalEntity      LegalEntity?           @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  brand            BusinessBrand?         @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  transaction      AccountingTransaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+  registration     BusinessRegistration?  @relation(fields: [registrationId], references: [id], onDelete: SetNull)
+  asset            BusinessAsset?         @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  financialAccount FinancialAccount?      @relation(fields: [financialAccountId], references: [id], onDelete: SetNull)
+  request          AccountantRequest?     @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  versions         BusinessDocumentVersion[]
+  accessLogs       BusinessDocumentAccessLog[]
+
+  @@unique([storageKey])
+  @@index([legalEntityId, category])
+  @@index([brandId])
+  @@index([taxYear])
+  @@index([title])
+  @@index([storageStatus])
+  @@index([transactionId])
+  @@index([registrationId])
+}
+
+model BusinessDocumentVersion {
+  id         String   @id @default(cuid())
+  documentId String
+  version    Int
+  storageKey String
+  fileName   String
+  mimeType   String
+  sizeBytes  Int
+  sha256     String?
+  uploadedBy String   @default("owner")
+  createdAt  DateTime @default(now())
+
+  document BusinessDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, version])
+}
+
+model BusinessDocumentAccessLog {
+  id           String   @id @default(cuid())
+  documentId   String
+  actorType    String
+  actorId      String?
+  action       String
+  createdAt    DateTime @default(now())
+
+  document BusinessDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId, createdAt])
+}
+
+model TaxYearWorkspace {
+  id                     String               @id @default(cuid())
+  legalEntityId          String?
+  taxYear                Int
+  periodStart            DateTime
+  periodEnd              DateTime
+  accountingMethodStatus String               @default("UNDETERMINED")
+  status                 TaxPreparationStatus @default(NOT_STARTED)
+  filingConfirmation     String?
+  accountantReportNotes  String?
+  notes                  String?
+  createdAt              DateTime             @default(now())
+  updatedAt              DateTime             @updatedAt
+
+  legalEntity LegalEntity? @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+
+  @@unique([legalEntityId, taxYear])
+  @@index([taxYear])
+  @@index([status])
+}
+
+model ComplianceObligation {
+  id                String                 @id @default(cuid())
+  title             String
+  legalEntityId     String?
+  brandId           String?
+  jurisdiction      String?
+  obligationType    String
+  applicability     ChecklistApplicability @default(AWAITING_PROFESSIONAL_REVIEW)
+  officialReference String?
+  dueDate           DateTime?
+  recurrence        String                 @default("NONE")
+  assignedPerson    String?
+  status            ComplianceStatus       @default(OPEN)
+  evidenceDocumentId String?
+  lastVerifiedAt    DateTime?
+  reminderDaysBefore Int?
+  notes             String?
+  completedAt       DateTime?
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+
+  legalEntity LegalEntity?   @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  brand       BusinessBrand? @relation(fields: [brandId], references: [id], onDelete: SetNull)
+
+  @@index([dueDate])
+  @@index([status])
+  @@index([legalEntityId])
+}
+
+model AccountantEntityGrant {
+  id                 String   @id @default(cuid())
+  accountantAccessId String
+  legalEntityId      String?
+  brandId            String?
+  includeUnassigned  Boolean  @default(false)
+  createdAt          DateTime @default(now())
+
+  accountantAccess AccountantAccess @relation(fields: [accountantAccessId], references: [id], onDelete: Cascade)
+  legalEntity      LegalEntity?     @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  brand            BusinessBrand?   @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@index([accountantAccessId])
+  @@index([legalEntityId])
+  @@index([brandId])
+}
+
+model AccountantInvitation {
+  id                 String    @id @default(cuid())
+  email              String
+  tokenHash          String    @unique
+  accountantAccessId String?
+  legalEntityIds     Json?
+  brandIds           Json?
+  expiresAt          DateTime
+  acceptedAt         DateTime?
+  revokedAt          DateTime?
+  createdAt          DateTime  @default(now())
+
+  accountantAccess AccountantAccess? @relation(fields: [accountantAccessId], references: [id], onDelete: SetNull)
+
+  @@index([email])
+  @@index([expiresAt])
+}
+
+model AccountantRequest {
+  id                 String                  @id @default(cuid())
+  requestType        AccountantRequestType
+  title              String
+  requestedInformation String
+  priority           String                  @default("NORMAL")
+  assignedOwner      String?
+  dueDate            DateTime?
+  status             AccountantRequestStatus @default(OPEN)
+  legalEntityId      String?
+  brandId            String?
+  relatedRecordType  String?
+  relatedRecordId    String?
+  accountantAccessId String?
+  resolution         String?
+  resolvedAt         DateTime?
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+
+  legalEntity      LegalEntity?               @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  brand            BusinessBrand?             @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  accountantAccess AccountantAccess?          @relation(fields: [accountantAccessId], references: [id], onDelete: SetNull)
+  messages         AccountantRequestMessage[]
+  documents        BusinessDocument[]
+
+  @@index([status])
+  @@index([legalEntityId])
+  @@index([accountantAccessId])
+}
+
+model AccountantRequestMessage {
+  id                 String   @id @default(cuid())
+  requestId          String
+  authorType         String
+  accountantAccessId String?
+  body               String
+  statusChange       String?
+  createdAt          DateTime @default(now())
+
+  request          AccountantRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  accountantAccess AccountantAccess? @relation(fields: [accountantAccessId], references: [id], onDelete: SetNull)
+
+  @@index([requestId, createdAt])
+}
+
+model AccountingExportPackage {
+  id            String    @id @default(cuid())
+  legalEntityId String?
+  brandId       String?
+  taxYear       Int?
+  periodStart   DateTime?
+  periodEnd     DateTime?
+  categories    Json?
+  storageKey    String?
+  manifest      Json
+  fileName      String
+  sizeBytes     Int?
+  generatedBy   String
+  generatedByAccountantId String?
+  expiresAt     DateTime
+  createdAt     DateTime  @default(now())
+
+  legalEntity LegalEntity?   @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  brand       BusinessBrand? @relation(fields: [brandId], references: [id], onDelete: SetNull)
+
+  @@index([legalEntityId])
+  @@index([createdAt])
+  @@index([expiresAt])
 }

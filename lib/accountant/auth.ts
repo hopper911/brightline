@@ -4,7 +4,7 @@ import { compare, hash } from "bcryptjs";
 import { hasAdminAccess, hasAdminAccessFromRequest } from "@/lib/admin-auth";
 import { prisma } from "@/lib/prisma";
 import { ACCOUNTANT_SESSION_COOKIE, ACCOUNTANT_SESSION_MAX_AGE_SEC } from "@/lib/accountant/constants";
-import { verifyAccountantSessionToken, signAccountantSessionToken } from "@/lib/accountant/jwt";
+import { readAccountantSessionClaims, signAccountantSessionToken } from "@/lib/accountant/jwt";
 import type { Prisma } from "@prisma/client";
 
 const SALT_ROUNDS = 12;
@@ -77,15 +77,16 @@ export async function getAccountantPortalContext(): Promise<AccountantPortalCont
   }
   const jar = await cookies();
   const token = jar.get(ACCOUNTANT_SESSION_COOKIE)?.value ?? null;
-  const accessId = await verifyAccountantSessionToken(token);
-  if (!accessId) return null;
+  const claims = await readAccountantSessionClaims(token);
+  if (!claims) return null;
 
   const row = await prisma.accountantAccess.findUnique({
-    where: { id: accessId },
+    where: { id: claims.id },
     include: { permissions: true },
   });
   if (!row?.permissions) return null;
-  if (!row.isActive) return null;
+  if (!row.isActive || row.revokedAt) return null;
+  if (row.sessionVersion !== claims.sessionVersion) return null;
   if (row.accessExpiresAt && row.accessExpiresAt.getTime() < Date.now()) return null;
 
   return {
@@ -102,15 +103,16 @@ export async function getAccountantPortalContextFromRequest(req: Request): Promi
   }
   const rawCookie = req.headers.get("cookie") ?? "";
   const token = parseCookie(rawCookie, ACCOUNTANT_SESSION_COOKIE);
-  const accessId = await verifyAccountantSessionToken(token);
-  if (!accessId) return null;
+  const claims = await readAccountantSessionClaims(token);
+  if (!claims) return null;
 
   const row = await prisma.accountantAccess.findUnique({
-    where: { id: accessId },
+    where: { id: claims.id },
     include: { permissions: true },
   });
   if (!row?.permissions) return null;
-  if (!row.isActive) return null;
+  if (!row.isActive || row.revokedAt) return null;
+  if (row.sessionVersion !== claims.sessionVersion) return null;
   if (row.accessExpiresAt && row.accessExpiresAt.getTime() < Date.now()) return null;
 
   return {
@@ -192,8 +194,8 @@ export function accountantSessionCookieOptions(req: Request): {
   };
 }
 
-export async function issueAccountantSessionCookie(accessId: string, req: Request) {
-  const token = await signAccountantSessionToken(accessId);
+export async function issueAccountantSessionCookie(accessId: string, req: Request, sessionVersion = 0) {
+  const token = await signAccountantSessionToken(accessId, sessionVersion);
   return {
     name: ACCOUNTANT_SESSION_COOKIE,
     value: token,

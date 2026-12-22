@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { loadAccountantScope } from "@/lib/business-accounting/access";
 import { z } from "zod";
 import { assertPermission, getAccountantPortalContextFromRequest } from "@/lib/accountant/auth";
 import { loadUnifiedLedger } from "@/lib/accountant/ledger-query";
@@ -40,7 +41,7 @@ export async function GET(req: Request) {
     if (!Number.isNaN(d.getTime())) to = d;
   }
 
-  let rows = await loadUnifiedLedger(prisma, { from, to });
+  let rows = await loadUnifiedLedger(prisma, { from, to }, await loadAccountantScope(ctx));
   if (q.data.source) {
     rows = rows.filter((r) => r.source === q.data.source);
   }

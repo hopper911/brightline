@@ -51,7 +51,7 @@ export async function proxy(request: NextRequest) {
 
   // Accountant pages: require admin session or accountant JWT (not just layout redirect).
   if (pathname.startsWith("/accountant")) {
-    if (pathname.startsWith("/accountant/login")) {
+    if (pathname.startsWith("/accountant/login") || pathname.startsWith("/accountant/invite/")) {
       const res = NextResponse.next({ request: { headers: requestHeaders } });
       return withCsp(request, res, nonce, csp);
     }

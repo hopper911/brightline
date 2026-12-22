@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { loadAccountantScope, scopeWhere } from "@/lib/business-accounting/access";
 import { PaymentType, Prisma } from "@prisma/client";
 import { z } from "zod";
 import { assertPermission, getAccountantPortalContextFromRequest } from "@/lib/accountant/auth";
@@ -49,9 +50,12 @@ export async function GET(req: Request) {
     }
   }
 
+  const scopeFilter = scopeWhere(await loadAccountantScope(ctx), "businessBrandId");
+  const scopedWhere = { AND: [where, scopeFilter as never] };
+
   const [payments, total] = await prisma.$transaction([
     prisma.studioPayment.findMany({
-      where,
+      where: scopedWhere,
       orderBy: { date: "desc" },
       take: q.data.take,
       skip: q.data.skip,
@@ -77,7 +81,7 @@ export async function GET(req: Request) {
         },
       },
     }),
-    prisma.studioPayment.count({ where }),
+    prisma.studioPayment.count({ where: scopedWhere }),
   ]);
 
   return NextResponse.json({ ok: true, payments, total, hasMore: q.data.skip + payments.length < total });

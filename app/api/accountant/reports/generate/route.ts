@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { loadAccountantScope } from "@/lib/business-accounting/access";
 import { z } from "zod";
 import {
   assertPermission,
@@ -58,7 +59,7 @@ export async function POST(req: Request) {
     if (!Number.isNaN(d.getTime())) to = d;
   }
 
-  const rows = await loadUnifiedLedger(prisma, { from, to });
+  const rows = await loadUnifiedLedger(prisma, { from, to }, await loadAccountantScope(ctx));
   const csv = rowsToCsv(
     ["date", "source", "ledgerType", "category", "description", "amount", "client", "project", "invoiceNumber"],
     rows.map((r) => [

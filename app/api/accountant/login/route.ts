@@ -8,6 +8,7 @@ import {
 } from "@/lib/accountant/auth";
 import { ensureAccountantPlatformUser } from "@/lib/platform/identity/link-legacy";
 import { getClientIp, isRateLimitedAsync } from "@/lib/permissions/rate-limit";
+import { decryptTotpSecret, verifyTotp } from "@/lib/business-accounting/totp";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,6 +16,7 @@ export const dynamic = "force-dynamic";
 const BodySchema = z.object({
   email: z.string().email(),
   password: z.string().min(8),
+  totp: z.string().max(12).optional(),
 });
 
 export async function POST(req: Request) {
@@ -47,7 +49,7 @@ export async function POST(req: Request) {
   if (!row?.permissions) {
     return NextResponse.json({ ok: false, error: "Invalid email or password." }, { status: 401 });
   }
-  if (!row.isActive) {
+  if (!row.isActive || row.revokedAt) {
     return NextResponse.json({ ok: false, error: "Account is disabled." }, { status: 403 });
   }
   if (row.accessExpiresAt && row.accessExpiresAt.getTime() < Date.now()) {
@@ -57,6 +59,19 @@ export async function POST(req: Request) {
   const pwOk = await verifyAccountantPassword(parsed.data.password, row.passwordHash);
   if (!pwOk) {
     return NextResponse.json({ ok: false, error: "Invalid email or password." }, { status: 401 });
+  }
+
+  if (row.totpEnabled) {
+    const secret = decryptTotpSecret(row.totpSecret);
+    if (!parsed.data.totp) {
+      return NextResponse.json(
+        { ok: false, mfaRequired: true, error: "Enter the code from your authenticator app." },
+        { status: 401 }
+      );
+    }
+    if (!secret || !verifyTotp(secret, parsed.data.totp)) {
+      return NextResponse.json({ ok: false, mfaRequired: true, error: "Invalid authenticator code." }, { status: 401 });
+    }
   }
 
   await prisma.accountantAccess.update({
@@ -98,7 +113,7 @@ export async function POST(req: Request) {
     console.error("ACCOUNTANT_PLATFORM_IDENTITY_LINK_ERROR", err);
   });
 
-  const cookie = await issueAccountantSessionCookie(row.id, req);
+  const cookie = await issueAccountantSessionCookie(row.id, req, row.sessionVersion);
   const res = NextResponse.json({ ok: true });
   res.cookies.set(cookie.name, cookie.value, {
     httpOnly: cookie.httpOnly,

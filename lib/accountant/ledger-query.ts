@@ -1,7 +1,14 @@
 import type { PrismaClient } from "@prisma/client";
 import { adjustmentToRow, expenseToRow, paymentToRow, type UnifiedLedgerRow } from "@/lib/accountant/ledger";
+import type { AccountantScope } from "@/lib/business-accounting/access";
+import { scopeWhere } from "@/lib/business-accounting/access";
 
 export type LedgerDateFilter = { from?: Date | null; to?: Date | null };
+
+function scoped(dateWhere: Record<string, unknown>, scope?: AccountantScope) {
+  if (!scope) return dateWhere;
+  return { AND: [dateWhere, scopeWhere(scope, "businessBrandId")] };
+}
 
 function paymentWhere(d: LedgerDateFilter) {
   if (!d.from && !d.to) return {};
@@ -33,24 +40,28 @@ function adjustmentWhere(d: LedgerDateFilter) {
   };
 }
 
-export async function loadUnifiedLedger(prisma: PrismaClient, d: LedgerDateFilter): Promise<UnifiedLedgerRow[]> {
+export async function loadUnifiedLedger(
+  prisma: PrismaClient,
+  d: LedgerDateFilter,
+  scope?: AccountantScope
+): Promise<UnifiedLedgerRow[]> {
   const [payments, expenses, adjustments] = await Promise.all([
     prisma.studioPayment.findMany({
-      where: paymentWhere(d),
+      where: scoped(paymentWhere(d), scope) as never,
       include: {
         project: { select: { title: true, client: true } },
         invoice: { select: { invoiceNumber: true } },
       },
     }),
     prisma.studioExpense.findMany({
-      where: expenseWhere(d),
+      where: scoped(expenseWhere(d), scope) as never,
       include: {
         project: { select: { title: true, client: true } },
         studioClient: { select: { companyName: true } },
       },
     }),
     prisma.accountingLedgerAdjustment.findMany({
-      where: adjustmentWhere(d),
+      where: scoped(adjustmentWhere(d), scope) as never,
       include: {
         studioProject: { select: { title: true, client: true } },
         studioClient: { select: { companyName: true } },

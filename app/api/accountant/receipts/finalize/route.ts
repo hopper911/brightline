@@ -7,6 +7,9 @@ import {
 } from "@/lib/accountant/auth";
 import { isAccountingPrivateKey } from "@/lib/accountant/r2-keys";
 import { prisma } from "@/lib/prisma";
+import { loadAccountantScope, scopeWhere } from "@/lib/business-accounting/access";
+import { validateUpload } from "@/lib/business-accounting/file-validation";
+import { getObjectBuffer } from "@/lib/storage-r2";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -55,8 +58,13 @@ export async function POST(req: Request) {
   }
 
   if (parsed.data.studioExpenseId) {
-    const exp = await prisma.studioExpense.findUnique({
-      where: { id: parsed.data.studioExpenseId },
+    const exp = await prisma.studioExpense.findFirst({
+      where: {
+        AND: [
+          { id: parsed.data.studioExpenseId },
+          scopeWhere(await loadAccountantScope(ctx), "businessBrandId") as never,
+        ],
+      },
       select: { id: true },
     });
     if (!exp) {
@@ -64,12 +72,41 @@ export async function POST(req: Request) {
     }
   }
 
+  const duplicate = await prisma.accountingReceipt.findFirst({ where: { r2Key: kNorm }, select: { id: true } });
+  if (duplicate) {
+    return NextResponse.json({ ok: false, error: "This uploaded file has already been recorded." }, { status: 409 });
+  }
+
+  let stored: Buffer;
+  try {
+    stored = await getObjectBuffer(kNorm);
+  } catch {
+    return NextResponse.json({ ok: false, error: "The uploaded file could not be read from storage." }, { status: 400 });
+  }
+  const validation = validateUpload({ fileName: parsed.data.fileName, declaredType: mt, bytes: stored });
+  if (!validation.ok || stored.length !== parsed.data.sizeBytes || !ALLOWED.has(validation.ok ? validation.mimeType : "")) {
+    return NextResponse.json(
+      { ok: false, error: validation.ok ? "The stored file does not match the declared upload." : validation.reason },
+      { status: 400 }
+    );
+  }
+
+  let linkedExpense: { legalEntityId: string | null; businessBrandId: string | null } | null = null;
+  if (parsed.data.studioExpenseId) {
+    linkedExpense = await prisma.studioExpense.findUnique({
+      where: { id: parsed.data.studioExpenseId },
+      select: { legalEntityId: true, businessBrandId: true },
+    });
+  }
+
   const row = await prisma.accountingReceipt.create({
     data: {
       r2Key: kNorm,
       fileName: parsed.data.fileName,
-      mimeType: mt,
-      sizeBytes: parsed.data.sizeBytes,
+      mimeType: validation.mimeType,
+      sizeBytes: stored.length,
+      legalEntityId: linkedExpense?.legalEntityId ?? undefined,
+      businessBrandId: linkedExpense?.businessBrandId ?? undefined,
       studioExpenseId: parsed.data.studioExpenseId ?? undefined,
       uploadedByAccountantId: ctx.kind === "accountant" ? ctx.accountantAccess.id : undefined,
     },

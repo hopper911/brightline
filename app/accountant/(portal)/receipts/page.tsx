@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { loadAccountantScope, scopeWhere } from "@/lib/business-accounting/access";
 import { getAccountantPortalContext } from "@/lib/accountant/auth";
 import { ReceiptUploader } from "@/components/accountant/ReceiptUploader";
 import { prisma } from "@/lib/prisma";
@@ -11,6 +12,17 @@ export default async function AccountantReceiptsPage() {
   if (!ctx.permissions.canUploadReceipts && !ctx.permissions.canViewExpenses) redirect("/accountant");
 
   const receipts = await prisma.accountingReceipt.findMany({
+    where: {
+      AND: [
+        scopeWhere(await loadAccountantScope(ctx), "businessBrandId"),
+        {
+          OR: [
+            { studioExpenseId: null },
+            { studioExpense: scopeWhere(await loadAccountantScope(ctx), "businessBrandId") },
+          ],
+        },
+      ],
+    } as never,
     orderBy: { createdAt: "desc" },
     take: 80,
     select: {

@@ -1,10 +1,76 @@
 import { NextResponse } from "next/server";
 import { assertPermission, auditAccountantAction, getAccountantPortalContextFromRequest } from "@/lib/accountant/auth";
 import { isAccountingPrivateKey } from "@/lib/accountant/r2-keys";
+import { prisma } from "@/lib/prisma";
 import { signGet } from "@/lib/storage-r2";
+import { loadAccountantScope, scopeAllowsRecord } from "@/lib/business-accounting/access";
+import { documentVisibleToScope } from "@/lib/business-accounting/documents";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+async function keyBelongsToAuthorizedRecord(
+  key: string,
+  ctx: NonNullable<Awaited<ReturnType<typeof getAccountantPortalContextFromRequest>>>
+): Promise<boolean> {
+  const scope = await loadAccountantScope(ctx);
+
+  const [receipt, document, expense, invoice, businessDocument, version] = await Promise.all([
+    prisma.accountingReceipt.findFirst({
+      where: { r2Key: key },
+      select: {
+        legalEntityId: true,
+        businessBrandId: true,
+        studioExpense: { select: { legalEntityId: true, businessBrandId: true } },
+      },
+    }),
+    prisma.accountingDocument.findFirst({
+      where: { r2Key: key },
+      select: { legalEntityId: true, businessBrandId: true, generatedByAccountantId: true },
+    }),
+    prisma.studioExpense.findFirst({
+      where: { receiptKey: key },
+      select: { legalEntityId: true, businessBrandId: true },
+    }),
+    prisma.studioInvoice.findFirst({
+      where: { pdfStorageKey: key },
+      select: { legalEntityId: true, businessBrandId: true },
+    }),
+    prisma.businessDocument.findFirst({ where: { storageKey: key } }),
+    prisma.businessDocumentVersion.findFirst({
+      where: { storageKey: key },
+      include: { document: true },
+    }),
+  ]);
+
+  if (receipt) {
+    if (!scopeAllowsRecord(scope, receipt)) return false;
+    if (receipt.studioExpense && !scopeAllowsRecord(scope, receipt.studioExpense)) return false;
+    return true;
+  }
+  if (document) {
+    if (
+      ctx.kind === "accountant" &&
+      document.generatedByAccountantId === ctx.accountantAccess.id &&
+      !document.legalEntityId &&
+      !document.businessBrandId
+    ) {
+      return true;
+    }
+    return scopeAllowsRecord(scope, document);
+  }
+  if (expense) return scopeAllowsRecord(scope, expense);
+  if (invoice) return scopeAllowsRecord(scope, invoice);
+  if (businessDocument) {
+    if (ctx.kind === "owner") return businessDocument.storageStatus !== "REJECTED";
+    return documentVisibleToScope(scope, businessDocument);
+  }
+  if (version) {
+    // Previous versions are available to the owner only.
+    return ctx.kind === "owner" && version.document.storageStatus !== "REJECTED";
+  }
+  return false;
+}
 
 export async function GET(req: Request) {
   const ctx = await getAccountantPortalContextFromRequest(req);
@@ -22,8 +88,15 @@ export async function GET(req: Request) {
     return NextResponse.json({ ok: false, error: "key required." }, { status: 400 });
   }
   const key = keyRaw.replace(/^\//, "");
-  if (!isAccountingPrivateKey(key)) {
+  const businessKey = key.startsWith("accounting/business-documents/") || key.startsWith("accounting/exports/");
+  if (!isAccountingPrivateKey(key) && !businessKey) {
     return NextResponse.json({ ok: false, error: "Invalid key." }, { status: 400 });
+  }
+  if (key.includes("..") || !(await keyBelongsToAuthorizedRecord(key, ctx))) {
+    return NextResponse.json({ ok: false, error: "Not found." }, { status: 404 });
+  }
+  if (key.startsWith("accounting/exports/")) {
+    return NextResponse.json({ ok: false, error: "Download export packages from the package link." }, { status: 404 });
   }
 
   await auditAccountantAction({

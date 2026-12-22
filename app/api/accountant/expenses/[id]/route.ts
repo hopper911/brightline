@@ -6,6 +6,7 @@ import {
   getAccountantPortalContextFromRequest,
 } from "@/lib/accountant/auth";
 import { prisma } from "@/lib/prisma";
+import { loadAccountantScope, scopeWhere } from "@/lib/business-accounting/access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,8 +35,8 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   }
 
   const { id } = await ctx.params;
-  const existing = await prisma.studioExpense.findUnique({
-    where: { id },
+  const existing = await prisma.studioExpense.findFirst({
+    where: { AND: [{ id }, scopeWhere(await loadAccountantScope(portal), "businessBrandId") as never] },
     select: { id: true, category: true },
   });
   if (!existing) return NextResponse.json({ ok: false, error: "Not found." }, { status: 404 });

@@ -1,8 +1,8 @@
 # Release readiness — Studio OS Accounting & Compliance Center
 
-Date: December 22–23, 2026. Branch `feat/business-accounting-center`, release branch `release/studio-os-accounting-20261222` (head `e800984` plus this documentation update), draft PR #8.
+Date: December 22–23, 2026. Branch `feat/business-accounting-center`, release branch `release/studio-os-accounting-20261222` (release candidate `b0dfde1` plus this documentation update), draft PR #8.
 
-**Decision: NO-GO, one item open.** Every mandatory gate for restricted release mode passed on the protected preview except the local run of `scripts/verify-accounting-r2-dev.ts`, which needs a development-bucket credential on this machine (section 8). Once it passes, the release is ready for the owner's final authorization. Nothing was migrated to production and the accounting release was not deployed to production. Production database credentials were rotated on December 23 (section 11).
+**Decision: NO-GO, one release gate open.** Every mandatory gate for restricted release mode passed on the protected preview of `b0dfde1` (44/44, section 12) except the local run of `scripts/verify-accounting-r2-dev.ts`, which needs a development-bucket credential on this machine (section 8). Once it passes, the release is ready for the owner's final authorization. Separately, the post-rotation health check found that the March 2026 `brightline-portal` production deployment can no longer reach the database (section 13); it is outside this release but needs an owner decision. Nothing was migrated to production and the accounting release was not deployed to production. Production database credentials were rotated on December 23 (section 11).
 
 ## 1. Summary
 
@@ -82,7 +82,9 @@ Residual risk: Vercel serverless functions cannot run ClamAV. Production therefo
 
 ### Authentication and authorization
 
-Accountant invitations are refused unless `BUSINESS_ACCOUNTING_ACCOUNTANT_INVITATIONS="1"`: both creating and accepting an invitation throw a 403 business error, and the owner page shows "Accountant invitations are disabled in restricted release mode" instead of the form (integration test "refuses to create or accept invitations in restricted release mode"; verified on the preview). The variable is not set in Preview or Production.
+Accountant invitations are refused unless `BUSINESS_ACCOUNTING_ACCOUNTANT_INVITATIONS="1"`: both creating and accepting an invitation throw a 403 business error, and the owner page shows "Accountant invitations are disabled in restricted release mode" instead of the form (integration test "refuses to create or accept invitations in restricted release mode"; verified on the preview). The owner-only `POST /api/admin/accountant-access` route, which created accountant logins directly without an invitation, follows the same gate and returns 403 in restricted mode (`b0dfde1`; integration test and preview verified). The variable is not set in Preview or Production. Production has 0 accountant accounts.
+
+Accountant logout clears the session cookie but does not invalidate the signed token server-side; a captured token stays valid until its 8-hour expiry unless the owner ends sessions. This behaviour is unchanged from the current production code and cannot be reached in restricted mode because no accountant account can exist. Fix it (for example, increment `sessionVersion` on logout) before enabling accountant access.
 
 Unchanged from the hardening pass and re-verified: invitation single use and expiry, TOTP with replay rejection, session fixation, 8-hour sessions, revocation, login rate limit (429 after 8 attempts), entity and brand scope, owner-only endpoints, anonymous and client-session denial. CSRF, MIME allowlists, and `lib/truth` locks are unchanged.
 
@@ -143,7 +145,7 @@ The rehearsal branch now contains the accounting tables and roles `brightline_ru
 | `npx prisma validate` | Passed |
 | Full Vitest | See `TEST-RESULTS.md` |
 | `npm run build` | Passed, 53 static pages |
-| Accounting integration tests | 49 passed plus 6 storage unit tests (December 23, with ClamAV running) |
+| Accounting integration tests | 49 passed plus 6 storage unit tests (December 23, with ClamAV running, at `b0dfde1`); `tsc` 0 errors; ESLint 0 errors on changed files |
 | Playwright accounting workflows | 26 passed in installed Chrome, as runtime role |
 | Public pages `/`, `/work`, `/galleries`, `/services`, `/about`, `/contact`, `/client`, `/admin/login`, `/accountant/login` | 200; top navigation brand text unchanged |
 | Anonymous `/admin/accounting`, `/accountant` | 307 to login |
@@ -185,14 +187,14 @@ Vercel Git settings still name `main` as the production branch while production 
 
 ## 8. Gates and remaining item
 
-Resolved since December 22: scoped R2 credentials (owner), Neon slot freed (owner deleted `preview/visual-prototype`), restricted mode approved (owner), runtime role in production, protected preview verified, invitation gate, credential rotation.
+Resolved since December 22: scoped R2 credentials (owner), Neon slot freed (owner deleted `preview/visual-prototype`), restricted mode approved (owner), runtime role in production, protected preview verified at `b0dfde1`, invitation and direct-provisioning gates, credential rotation, post-rotation health check.
 
 Open, mandatory:
 
-1. **Local dev R2 verification.** Put a dev-bucket credential in a gitignored file (for example `.env.accounting-r2.local` with `ACCOUNTING_R2_BUCKET=brightline-accounting-private-dev`, `ACCOUNTING_R2_ACCESS_KEY_ID`, `ACCOUNTING_R2_SECRET_ACCESS_KEY`, `ACCOUNTING_R2_ENDPOINT`), then run `npx tsx --env-file=.env.accounting-r2.local scripts/verify-accounting-r2-dev.ts`.
+1. **Local dev R2 verification.** Not yet run on December 23: the release agent cannot create Cloudflare R2 API tokens (Wrangler session expired; Wrangler cannot mint S3 credentials; no Cloudflare API access), and a dashboard flow driven by the agent would expose the secret in tool output. The owner creates a separate token limited to `brightline-accounting-private-dev` and writes it with `/tmp/ba-release/make-r2-dev-env.sh` (hidden input). Put a dev-bucket credential in a gitignored file (for example `.env.accounting-r2.local` with `ACCOUNTING_R2_BUCKET=brightline-accounting-private-dev`, `ACCOUNTING_R2_ACCESS_KEY_ID`, `ACCOUNTING_R2_SECRET_ACCESS_KEY`, `ACCOUNTING_R2_ENDPOINT`), then run `npx tsx --env-file=.env.accounting-r2.local scripts/verify-accounting-r2-dev.ts`.
 2. **Owner authorization** for the production migration and deployment.
 
-Tracked separately: `Lead.studioLeadId` drift, 92 ESLint warnings, `npm audit` findings, historical migration replay order, `DATABASE_URL` of the `mirotech-solutions` and `noros-campaign` Vercel projects (write-only; could not be checked against the rotated credential).
+Tracked separately: `Lead.studioLeadId` drift, 92 ESLint warnings, `npm audit` findings, historical migration replay order, accountant logout token invalidation (before enabling accountant access), `brightline-portal` production deployment (section 13).
 
 ## 9. Migration, deployment, and rollback plan
 
@@ -238,23 +240,43 @@ No passwords or connection strings were printed or committed.
 
 ## 12. Protected preview verification (December 23)
 
-Release preview `brightline-portal-hihjl75kt-hopper911s-projects.vercel.app` (`dpl_9zRfwMvAvycn4tdi3XY2AZPn7BTw`, commit `e800984`), rehearsal database, dev bucket, no scanner, invitations unset. Tested with installed Chrome and HTTP requests using the automation bypass.
+Release candidate preview `brightline-portal-8q5vdf7bn-hopper911s-projects.vercel.app` (`dpl_Dp7ZP9dWM3u7Tk6jFSTpeWxbXLbe`, commit `b0dfde1`), rehearsal database, dev bucket, no scanner, invitations unset. Installed Chrome plus HTTP requests with the automation bypass. 44 of 44 checks passed. Earlier runs on `e800984` (32/32) and `f3b4883` (42/44: one test-ordering defect in the script, one logout observation described in section 3) are superseded.
 
 | Check | Result |
 | --- | --- |
 | Request without bypass | 302 to Vercel login |
-| Public `/`, `/work`, `/galleries`, `/services`, `/about`, `/contact` | 200 |
+| Public `/`, `/work`, `/galleries`, `/services`, `/about`, `/contact`, `/client`, `/admin/login`, `/accountant/login` | 200; top navigation brand text unchanged |
+| Anonymous `/admin/accounting`, `/accountant` | 307 to login |
+| Anonymous document download | 401 |
 | `/api/media/public` with an `accounting/` key | 400 |
 | Owner login, `/admin/accounting` and 15 sub-pages | 200, no error text |
-| Database sessions from the preview | `brightline_app` only (NOBYPASSRLS, no superuser, no CREATEROLE) |
-| Owner upload of a synthetic PDF | Stored under `accounting/business-documents/`, `QUARANTINED`, "Malware scanning is unavailable" |
-| Owner download of the quarantined file | 409 |
-| "Scan again" | Read the file back from R2; still quarantined. No manual release control on the page |
+| Owner direct accountant provisioning (`POST /api/admin/accountant-access`) | 403; no account created |
 | Accountant invitation form | Replaced by the restricted-mode notice |
+| Database sessions from the preview | `brightline_app` only (NOBYPASSRLS, no superuser, no CREATEROLE) |
+| Owner upload of a synthetic PDF | Stored under `accounting/business-documents/` in the dev bucket, `QUARANTINED`, "Malware scanning is unavailable" |
+| Owner download of the quarantined file | 409 |
+| "Scan again" | Read the file back from R2; still quarantined. No manual release control |
 | Accountant login (temporary synthetic account) | 200; wrong password 401; accountant API without session 401 |
 | Accountant receipt upload URL | 403 |
-| Accountant documents page | Upload disabled notice, no file input |
+| Accountant documents and receipts pages | Upload disabled; no file input; no "owner releases" wording |
 
-The synthetic accountant and document records were deleted from the rehearsal branch afterwards.
+Synthetic accountant and document records were deleted from the rehearsal branch afterwards. Synthetic PDFs from three runs remain in the dev bucket under `accounting/business-documents/`.
 
-Production checks after the preview run: public pages 200, admin crawl 0 problems, 75 migrations, no accounting tables, sessions only as `brightline_app`.
+Production checks: public pages 200, admin crawl 0 problems, 75 migrations, no accounting tables, sessions only as `brightline_app`, 0 accountant accounts. The production deployment `dpl_8iVqn84hai4MivzeYeP4XiYLpJxG` was not changed.
+
+## 13. Post-rotation health of dependent applications (December 23)
+
+Every Vercel project in the team, the Neon organization (projects `brightline`, `brightline-studio-os-dev`, `damp-frog-09966647`), and local env files under `~/Desktop` and `~/Projects` were checked. The exposed credential was `neondb_owner` on Neon project `brightline` (`sparkling-shadow-45459849`).
+
+| Application | Database | Evidence | Status |
+| --- | --- | --- | --- |
+| BRIGHTLINE Photography (`brightline`, `dpl_8iVqn84hai4MivzeYeP4XiYLpJxG`) | Neon `brightline` production as `brightline_app` | Public pages 200; 36 admin and Studio OS pages 200; live sessions `brightline_app` | Healthy |
+| MiroTech Solutions (`mirotech-solutions`) | Separate Neon endpoint `ep-gentle-surf-…` (us-east-2), different credential (not the exposed one) | `/journal` renders per request from the database and shows all 3 published posts; read-only `select 1` with the local credential succeeds | Healthy, not affected |
+| Noros campaign (`noros-campaign`) | Own database; its `site_content` and `media` tables do not exist in the BRIGHTLINE database | `/api/media/<random uuid>` returns 404 after a database query that has no error handling | Healthy, not affected |
+| `brightline` Prisma Postgres variables (`STORAGE_*`) | `db.prisma.io`, separate provider | Not part of the rotation | Not affected |
+| `tripcircle`, `studio-os`, `mirotech-ops-intelligence`, `newtesty` | No database variables | Sites respond | Not affected |
+| `brightline-portal` production (`dpl_HxxX4CSodWUHMmC5GfX5TnK5RjK6`, `main` at `c84b686`, March 18, 2026; `portal.brightlinephotography.co`) | Credential baked in at its March build | Public pages render, but `POST /api/client/validate` returns 500 on a plain token lookup; the current schema is a superset of what that build expects, so the failure is the connection, consistent with the rotated owner password | **Broken; owner decision needed** |
+| GitHub Actions (`hopper911/brightline`) | Owner credential | Secrets updated during rotation | Updated |
+| Local `~/Desktop/brightline/tools/.env` (gitignored) | Old exposed password | Updated to the rotated owner credential; backup kept in the private secrets folder | Fixed |
+
+Options for `brightline-portal` production: redeploy it so it picks up the updated Production variables (it would rebuild the stale March `main` code), or retire the `portal.brightlinephotography.co` domain. Neither was done without the owner's decision.

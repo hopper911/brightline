@@ -103,8 +103,27 @@ Synthetic browser records and unreferenced local synthetic storage files were re
 
 See `MIGRATION-RUNBOOK.md`. Bootstrap and upgrade rehearsals matched `prisma/schema.prisma`. The migration also applied successfully to a local copy of the production database and preserved existing records.
 
+## Live private R2 (December 23)
+
+`npx tsx --env-file=.env.accounting-r2.local scripts/verify-accounting-r2-dev.ts` against `brightline-accounting-private-dev`, using a separate temporary token (`brightline-accounting-local-verify`, Object Read & Write on the dev bucket only, 24-hour expiry) pulled from the `brightline-portal` Development environment into a mode-700 temporary directory. The bucket name and endpoint form were checked before any file was written; no production storage reference was present. 16 of 16 checks passed:
+
+| Check | PDF | CSV | PNG |
+| --- | --- | --- | --- |
+| Upload | Pass | Pass | Pass |
+| Authenticated read, bytes identical | Pass | Pass | Pass |
+| Unsigned read | Denied, HTTP 400 | Denied, HTTP 400 | Denied, HTTP 400 |
+| Signed read (120 s), bytes identical | HTTP 200 | HTTP 200 | HTTP 200 |
+| Cleanup | Pass | Pass | Pass |
+
+Expired signed URL (1 s, requested after 2.5 s): denied, HTTP 403. An independent listing afterwards found 0 objects under the verification prefix.
+
+The same listing found 3 objects in the dev bucket, all `accounting/business-documents/quarantine/2026/12/<uuid>-release-verify.pdf`, byte-identical (SHA-256) to the 45-byte synthetic PDF used by the preview checks, created at the times of those three runs, and referenced by no database record. They were deleted and confirmed absent; the dev bucket now holds 0 accounting objects. Public `r2.dev` access for an accounting key was previously verified as 404 and was not re-tested. The temporary download and the local credential file were deleted with overwrite after the run.
+
+## Protected preview (December 23)
+
+Release candidate `b0dfde1` on the protected `brightline-portal` preview with the rehearsal database and dev bucket: 44 of 44 checks passed. See `RELEASE-READINESS.md` section 12.
+
 ## Not verified
 
-- Live private Cloudflare R2 storage. Bucket-scoped accounting credentials do not exist yet. `scripts/verify-accounting-r2-dev.ts` is ready.
-- Malware scanning on Vercel. Serverless functions cannot run ClamAV; production would run in restricted mode.
-- Preview deployment and production behavior. Neither was deployed.
+- Malware scanning on Vercel. Serverless functions cannot run ClamAV; production runs in restricted mode, where unscanned documents stay inaccessible.
+- Production behaviour of the accounting center. It has not been migrated or deployed.

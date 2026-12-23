@@ -2,7 +2,7 @@
 
 Date: December 22–23, 2026. Branch `feat/business-accounting-center`, release branch `release/studio-os-accounting-20261222` (release candidate `b0dfde1` plus this documentation update), draft PR #8.
 
-**Decision: NO-GO, one release gate open.** Every mandatory gate for restricted release mode passed on the protected preview of `b0dfde1` (44/44, section 12) except the local run of `scripts/verify-accounting-r2-dev.ts`, which needs a development-bucket credential on this machine (section 8). Once it passes, the release is ready for the owner's final authorization. Separately, the post-rotation health check found that the March 2026 `brightline-portal` production deployment can no longer reach the database (section 13); it is outside this release but needs an owner decision. Nothing was migrated to production and the accounting release was not deployed to production. Production database credentials were rotated on December 23 (section 11).
+**Decision: GO for restricted release mode, pending the owner's explicit authorization.** Every mandatory gate passed: protected preview of `b0dfde1` (44/44, section 12) and live private R2 verification on the dev bucket (16/16, section 3). No production migration or accounting deployment has been performed. Separately, the post-rotation health check found that the March 2026 `brightline-portal` production deployment can no longer reach the database (section 13); it is outside this release but needs an owner decision. Nothing was migrated to production and the accounting release was not deployed to production. Production database credentials were rotated on December 23 (section 11).
 
 ## 1. Summary
 
@@ -10,7 +10,7 @@ Date: December 22–23, 2026. Branch `feat/business-accounting-center`, release 
 | --- | --- |
 | Application code | Complete for owner workflows; accountant uploads deliberately disabled |
 | Private storage code | Dedicated accounting bucket per environment, no fallback to the photography bucket |
-| Live private R2 | VERIFIED on the protected preview against `brightline-accounting-private-dev` (store and read back). Local script run pending a dev credential |
+| Live private R2 | VERIFIED. `scripts/verify-accounting-r2-dev.ts` 16/16 on `brightline-accounting-private-dev`; also store and read back through the protected preview |
 | Malware scanning | VERIFIED locally with ClamAV (EICAR rejected). UNAVAILABLE on Vercel serverless |
 | Database migration | VERIFIED on isolated Neon branch; additive; existing data preserved |
 | Least-privilege runtime role | LIVE in production since December 23 (`brightline_app`); verified on preview and rehearsal |
@@ -55,11 +55,11 @@ Verified:
 
 Verified on the protected preview (December 23): an owner upload was stored in `brightline-accounting-private-dev` and read back by "Scan again". The code refuses any bucket other than the dev bucket outside production, so a successful store proves the preview used the dev bucket; the bucket variable itself is a write-only Vercel secret.
 
-Not yet verified: signed download, signed URL expiry, and cleanup, which `scripts/verify-accounting-r2-dev.ts` checks with synthetic PDF, CSV, and PNG files. It needs a dev-bucket credential locally; the Vercel copies are write-only and Cloudflare token creation was not available to the release agent. In restricted mode no file can be downloaded, so signed URLs are not reachable in production until scanning exists. The public-access setting of both buckets was stated by the owner and was not independently confirmed through the Cloudflare API.
+Live script run (December 23): `scripts/verify-accounting-r2-dev.ts` with a separate temporary token limited to the dev bucket passed 16/16: upload, byte-identical authenticated read, unsigned read denied (HTTP 400), byte-identical signed read (HTTP 200), expired signed URL denied (HTTP 403), and cleanup, for synthetic PDF, CSV, and PNG files. An independent listing confirmed the verification objects were gone. In restricted mode no file can be downloaded, so signed URLs are not reachable in production until scanning exists. The public-access setting of both buckets was stated by the owner and was not independently confirmed through the Cloudflare API.
 
 Production has no `ACCOUNTING_R2_ENDPOINT`; the code falls back to the existing `R2_ENDPOINT`, which is the same Cloudflare account endpoint.
 
-One synthetic 45-byte PDF from the preview check remains in the dev bucket under `accounting/business-documents/`; its database record was deleted.
+The three 45-byte synthetic PDFs left by the preview checks were identified by key (`…-release-verify.pdf`), SHA-256 match with the synthetic file, creation time, and absence of any database reference, then deleted and confirmed absent. The dev bucket holds 0 accounting objects.
 
 ### Document security (section 04)
 
@@ -150,7 +150,7 @@ The rehearsal branch now contains the accounting tables and roles `brightline_ru
 | Public pages `/`, `/work`, `/galleries`, `/services`, `/about`, `/contact`, `/client`, `/admin/login`, `/accountant/login` | 200; top navigation brand text unchanged |
 | Anonymous `/admin/accounting`, `/accountant` | 307 to login |
 | ClamAV EICAR and clean file | Rejected and cleared |
-| Live private R2 dev storage | Verified through the preview; local script pending |
+| Live private R2 dev storage | 16/16 (`scripts/verify-accounting-r2-dev.ts`) |
 | Export integrity | Verified by tests (totals, CSV formula protection, quarantined exclusion) |
 | Migration rehearsal | Passed on isolated Neon branch |
 
@@ -189,10 +189,11 @@ Vercel Git settings still name `main` as the production branch while production 
 
 Resolved since December 22: scoped R2 credentials (owner), Neon slot freed (owner deleted `preview/visual-prototype`), restricted mode approved (owner), runtime role in production, protected preview verified at `b0dfde1`, invitation and direct-provisioning gates, credential rotation, post-rotation health check.
 
+Local dev R2 verification: passed December 23 (16/16) with the separate temporary token `brightline-accounting-local-verify`, pulled from the `brightline-portal` Development environment into a temporary directory that was deleted afterwards. The working Preview token was not rotated.
+
 Open, mandatory:
 
-1. **Local dev R2 verification.** Not yet run on December 23: the release agent cannot create Cloudflare R2 API tokens (Wrangler session expired; Wrangler cannot mint S3 credentials; no Cloudflare API access), and a dashboard flow driven by the agent would expose the secret in tool output. The owner creates a separate token limited to `brightline-accounting-private-dev` and writes it with `/tmp/ba-release/make-r2-dev-env.sh` (hidden input). Put a dev-bucket credential in a gitignored file (for example `.env.accounting-r2.local` with `ACCOUNTING_R2_BUCKET=brightline-accounting-private-dev`, `ACCOUNTING_R2_ACCESS_KEY_ID`, `ACCOUNTING_R2_SECRET_ACCESS_KEY`, `ACCOUNTING_R2_ENDPOINT`), then run `npx tsx --env-file=.env.accounting-r2.local scripts/verify-accounting-r2-dev.ts`.
-2. **Owner authorization** for the production migration and deployment.
+1. **Owner authorization** for the production migration and deployment.
 
 Tracked separately: `Lead.studioLeadId` drift, 92 ESLint warnings, `npm audit` findings, historical migration replay order, accountant logout token invalidation (before enabling accountant access), `brightline-portal` production deployment (section 13).
 
@@ -260,7 +261,7 @@ Release candidate preview `brightline-portal-8q5vdf7bn-hopper911s-projects.verce
 | Accountant receipt upload URL | 403 |
 | Accountant documents and receipts pages | Upload disabled; no file input; no "owner releases" wording |
 
-Synthetic accountant and document records were deleted from the rehearsal branch afterwards. Synthetic PDFs from three runs remain in the dev bucket under `accounting/business-documents/`.
+Synthetic accountant and document records were deleted from the rehearsal branch afterwards, and the synthetic PDFs from the three runs were removed from the dev bucket (section 3).
 
 Production checks: public pages 200, admin crawl 0 problems, 75 migrations, no accounting tables, sessions only as `brightline_app`, 0 accountant accounts. The production deployment `dpl_8iVqn84hai4MivzeYeP4XiYLpJxG` was not changed.
 

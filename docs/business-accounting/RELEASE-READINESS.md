@@ -276,11 +276,11 @@ Every Vercel project in the team, the Neon organization (projects `brightline`, 
 | Noros campaign (`noros-campaign`) | Own database; its `site_content` and `media` tables do not exist in the BRIGHTLINE database | `/api/media/<random uuid>` returns 404 after a database query that has no error handling | Healthy, not affected |
 | `brightline` Prisma Postgres variables (`STORAGE_*`) | `db.prisma.io`, separate provider | Not part of the rotation | Not affected |
 | `tripcircle`, `studio-os`, `mirotech-ops-intelligence`, `newtesty` | No database variables | Sites respond | Not affected |
-| `brightline-portal` production (`dpl_HxxX4CSodWUHMmC5GfX5TnK5RjK6`, `main` at `c84b686`, March 18, 2026; `portal.brightlinephotography.co`) | Credential baked in at its March build | Public pages render, but `POST /api/client/validate` returns 500 on a plain token lookup; the current schema is a superset of what that build expects, so the failure is the connection, consistent with the rotated owner password | **Broken; owner decision needed** |
+| `brightline-portal` production (`dpl_HxxX4CSodWUHMmC5GfX5TnK5RjK6`, `main` at `c84b686`, March 18, 2026; the legacy portal subdomain on the `.co` domain) | Credential baked in at its March build | Public pages render, but `POST /api/client/validate` returns 500 on a plain token lookup; the current schema is a superset of what that build expects, so the failure is the connection, consistent with the rotated owner password | **Broken; owner decision needed** |
 | GitHub Actions (`hopper911/brightline`) | Owner credential | Secrets updated during rotation | Updated |
 | Local `~/Desktop/brightline/tools/.env` (gitignored) | Old exposed password | Updated to the rotated owner credential; backup kept in the private secrets folder | Fixed |
 
-Options for `brightline-portal` production: redeploy it so it picks up the updated Production variables (it would rebuild the stale March `main` code), or retire the `portal.brightlinephotography.co` domain. Neither was done without the owner's decision.
+Options for `brightline-portal` production: redeploy it so it picks up the updated Production variables (it would rebuild the stale March `main` code), or retire the legacy portal subdomain on the `.co` domain. Neither was done without the owner's decision.
 
 ## 14. Production release (December 23, authorized by the owner)
 
@@ -291,7 +291,7 @@ Options for `brightline-portal` production: redeploy it so it picks up the updat
 | `prisma migrate deploy` (owner `DIRECT_URL`) | Applied only `20261221190000_business_accounting_center`; `migrate status` up to date; 76 migrations |
 | `scripts/db/runtime-role.sql` | Applied; 126 tables; every table except `_prisma_migrations` grants DML to `brightline_runtime`; 41 forced-RLS tables, each with an `app_runtime` policy; `brightline_app` has no elevated attributes; its password unchanged |
 | Fingerprint after | All 98 existing tables and the migration history identical |
-| Deployment | `dpl_2Tr8rVuKRRe8LzdzHjh7EKxu96Ts`, CLI deploy of a clean `git archive` of `692a14d` (release candidate `b0dfde1` plus documentation), READY; `brightlinephotography.com`, `www.brightlinephotography.com`, `brightlinephotography.co`, `www.brightlinephotography.co` all point to it |
+| Deployment | `dpl_2Tr8rVuKRRe8LzdzHjh7EKxu96Ts`, CLI deploy of a clean `git archive` of `692a14d` (release candidate `b0dfde1` plus documentation), READY; `brightlinephotography.com` and `www.brightlinephotography.com`, plus the legacy `.co` apex and www hosts, all point to it |
 | Restricted mode | `BUSINESS_ACCOUNTING_ACCOUNTANT_INVITATIONS` and `CLAMSCAN_PATH` not set; 0 accountant accounts, 0 invitations, 0 legal entities |
 
 Production smoke test (installed Chrome and HTTP, 23 checks, 22 passed; the remaining check was a faulty expectation, explained below):

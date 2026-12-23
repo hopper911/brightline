@@ -1,4 +1,4 @@
-import type { DocumentCategory, Prisma } from "@prisma/client";
+import type { DocumentCategory, DocumentScanStatus, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { AccountantScope } from "./access";
 import { scopeAllowsRecord, scopeWhere } from "./access";
@@ -7,13 +7,14 @@ import { BusinessRuleError } from "./entities";
 import { validateUpload } from "./file-validation";
 import { scanForMalware } from "./malware-scan";
 import { parseStrictDate } from "./money";
-import { buildBusinessDocumentKey, putPrivateObject, sha256 } from "./storage";
+import { buildBusinessDocumentKey, deletePrivateObject, getPrivateObject, putPrivateObject, sha256 } from "./storage";
 
 export const DOCUMENT_CATEGORIES = Object.keys(DOCUMENT_CATEGORY_LABELS) as DocumentCategory[];
 
 export const PENDING_SCAN_REASON = "Held in quarantine until a malware scan completes.";
 export const SCAN_FAILED_REASON = "The malware scan did not complete. The file remains quarantined.";
 export const SCAN_UNAVAILABLE_REASON = "Malware scanning is unavailable. The file remains quarantined.";
+export const CHECKSUM_MISMATCH_REASON = "The stored file does not match its recorded checksum. The file remains quarantined.";
 /** @deprecated Manual release is not a malware scan. Kept so older records remain identifiable. */
 export const PENDING_RELEASE_REASON = PENDING_SCAN_REASON;
 
@@ -21,17 +22,27 @@ export function isPendingRelease(doc: { storageStatus: string; quarantineReason:
   return doc.storageStatus === "QUARANTINED";
 }
 
-export function scanOutcome(result: Awaited<ReturnType<typeof scanForMalware>>): {
+export type ScanOutcome = {
   storageStatus: "AVAILABLE" | "QUARANTINED" | "REJECTED";
   quarantineReason: string | null;
+  scanStatus: DocumentScanStatus;
   action: string;
-} {
-  if (result.status === "clean") return { storageStatus: "AVAILABLE", quarantineReason: null, action: "scan.clean" };
+};
+
+export function scanOutcome(result: Awaited<ReturnType<typeof scanForMalware>>): ScanOutcome {
+  if (result.status === "clean") return { storageStatus: "AVAILABLE", quarantineReason: null, scanStatus: "CLEAN", action: "scan.clean" };
   if (result.status === "infected") {
-    return { storageStatus: "REJECTED", quarantineReason: `Malware scan rejected this file (${result.signature}).`, action: "scan.infected" };
+    return {
+      storageStatus: "REJECTED",
+      quarantineReason: `Malware scan rejected this file (${result.signature}).`,
+      scanStatus: "INFECTED",
+      action: "scan.infected",
+    };
   }
-  if (result.status === "failed") return { storageStatus: "QUARANTINED", quarantineReason: SCAN_FAILED_REASON, action: "scan.failed" };
-  return { storageStatus: "QUARANTINED", quarantineReason: SCAN_UNAVAILABLE_REASON, action: "scan.unavailable" };
+  if (result.status === "failed") {
+    return { storageStatus: "QUARANTINED", quarantineReason: SCAN_FAILED_REASON, scanStatus: "FAILED", action: "scan.failed" };
+  }
+  return { storageStatus: "QUARANTINED", quarantineReason: SCAN_UNAVAILABLE_REASON, scanStatus: "UNAVAILABLE", action: "scan.unavailable" };
 }
 
 function text(value: unknown, max = 500): string | null {
@@ -73,8 +84,8 @@ export async function uploadBusinessDocument(input: UploadInput) {
   const restricted = category === "PERSONAL_TAX" || input.restricted === true || input.restricted === "on" || input.restricted === "true";
   const storageKey = buildBusinessDocumentKey(validation.safeName, "quarantine");
   const scan = validation.ok ? await scanForMalware(input.bytes, validation.safeName) : null;
-  const outcome = !validation.ok
-    ? { storageStatus: "REJECTED" as const, quarantineReason: validation.reason, action: "scan.validation_rejected" }
+  const outcome: ScanOutcome = !validation.ok
+    ? { storageStatus: "REJECTED", quarantineReason: validation.reason, scanStatus: "NOT_SCANNED", action: "scan.validation_rejected" }
     : scanOutcome(scan!);
   const storageStatus = outcome.storageStatus;
   const quarantineReason = outcome.quarantineReason;
@@ -90,69 +101,96 @@ export async function uploadBusinessDocument(input: UploadInput) {
   const expiresRaw = text(input.expiresAt, 40);
   const title = text(input.title, 200) ?? validation.safeName;
   const hash = sha256(input.bytes);
+  const scanFields = {
+    scanStatus: outcome.scanStatus,
+    scannedSha256: outcome.scanStatus === "NOT_SCANNED" ? null : hash,
+    scannedAt: outcome.scanStatus === "NOT_SCANNED" ? null : new Date(),
+  };
 
   if (input.versionOfDocumentId) {
-    const current = await prisma.businessDocument.findUnique({ where: { id: input.versionOfDocumentId } });
-    if (!current) throw new BusinessRuleError("Document not found.", 404);
-    const nextVersion = current.currentVersion + 1;
-    const updated = await prisma.$transaction(async (tx) => {
-      await tx.businessDocumentVersion.create({
-        data: {
-          documentId: current.id,
-          version: current.currentVersion,
-          storageKey: current.storageKey,
-          fileName: current.fileName,
-          mimeType: current.mimeType,
-          sizeBytes: current.sizeBytes,
-          sha256: current.sha256,
-          uploadedBy: current.uploadedBy,
-        },
+    const documentId = input.versionOfDocumentId;
+    let updated;
+    try {
+      updated = await prisma.$transaction(async (tx) => {
+        const current = await tx.businessDocument.findUnique({ where: { id: documentId } });
+        if (!current) throw new BusinessRuleError("Document not found.", 404);
+        // Compare-and-set so concurrent replacements cannot interleave.
+        const claimed = await tx.businessDocument.updateMany({
+          where: { id: current.id, currentVersion: current.currentVersion, storageKey: current.storageKey },
+          data: {
+            storageKey,
+            fileName: validation.safeName,
+            mimeType: validation.ok ? validation.mimeType : input.contentType || "application/octet-stream",
+            sizeBytes: input.bytes.length,
+            sha256: hash,
+            currentVersion: current.currentVersion + 1,
+            storageStatus,
+            quarantineReason,
+            ...scanFields,
+            uploadedBy: input.uploadedBy ?? "owner",
+          },
+        });
+        if (claimed.count !== 1) {
+          throw new BusinessRuleError("The document changed while the new version was uploading. Upload it again.", 409);
+        }
+        await tx.businessDocumentVersion.create({
+          data: {
+            documentId: current.id,
+            version: current.currentVersion,
+            storageKey: current.storageKey,
+            fileName: current.fileName,
+            mimeType: current.mimeType,
+            sizeBytes: current.sizeBytes,
+            sha256: current.sha256,
+            scanStatus: current.scanStatus,
+            scannedSha256: current.scannedSha256,
+            scannedAt: current.scannedAt,
+            uploadedBy: current.uploadedBy,
+          },
+        });
+        return tx.businessDocument.findUniqueOrThrow({ where: { id: current.id } });
       });
-      return tx.businessDocument.update({
-        where: { id: current.id },
-        data: {
-          storageKey,
-          fileName: validation.safeName,
-          mimeType: validation.ok ? validation.mimeType : input.contentType || "application/octet-stream",
-          sizeBytes: input.bytes.length,
-          sha256: hash,
-          currentVersion: nextVersion,
-          storageStatus,
-          quarantineReason,
-          uploadedBy: input.uploadedBy ?? "owner",
-        },
-      });
-    });
+    } catch (e) {
+      await deletePrivateObject(storageKey).catch(() => undefined);
+      throw e;
+    }
     await logDocumentAccess(updated.id, input.uploadedBy ?? "owner", null, outcome.action);
     return updated;
   }
 
-  const created = await prisma.businessDocument.create({
-    data: {
-      title,
-      category,
-      legalEntityId: text(input.legalEntityId, 64),
-      brandId: text(input.brandId, 64),
-      taxYear,
-      transactionId: text(input.transactionId, 64),
-      registrationId: text(input.registrationId, 64),
-      assetId: text(input.assetId, 64),
-      financialAccountId: text(input.financialAccountId, 64),
-      requestId: text(input.requestId, 64),
-      storageKey,
-      fileName: validation.safeName,
-      mimeType: validation.ok ? validation.mimeType : input.contentType || "application/octet-stream",
-      sizeBytes: input.bytes.length,
-      sha256: hash,
-      storageStatus,
-      quarantineReason,
-      restricted,
-      sharedWithAccountant: false,
-      expiresAt: expiresRaw ? parseStrictDate(expiresRaw) : null,
-      retentionPolicy: text(input.retentionPolicy, 200),
-      uploadedBy: input.uploadedBy ?? "owner",
-    },
-  });
+  let created;
+  try {
+    created = await prisma.businessDocument.create({
+      data: {
+        title,
+        category,
+        legalEntityId: text(input.legalEntityId, 64),
+        brandId: text(input.brandId, 64),
+        taxYear,
+        transactionId: text(input.transactionId, 64),
+        registrationId: text(input.registrationId, 64),
+        assetId: text(input.assetId, 64),
+        financialAccountId: text(input.financialAccountId, 64),
+        requestId: text(input.requestId, 64),
+        storageKey,
+        fileName: validation.safeName,
+        mimeType: validation.ok ? validation.mimeType : input.contentType || "application/octet-stream",
+        sizeBytes: input.bytes.length,
+        sha256: hash,
+        storageStatus,
+        quarantineReason,
+        ...scanFields,
+        restricted,
+        sharedWithAccountant: false,
+        expiresAt: expiresRaw ? parseStrictDate(expiresRaw) : null,
+        retentionPolicy: text(input.retentionPolicy, 200),
+        uploadedBy: input.uploadedBy ?? "owner",
+      },
+    });
+  } catch (e) {
+    await deletePrivateObject(storageKey).catch(() => undefined);
+    throw e;
+  }
   await logDocumentAccess(created.id, input.uploadedBy ?? "owner", null, outcome.action);
   return created;
 }
@@ -163,14 +201,29 @@ export async function rescanBusinessDocument(id: string) {
   if (doc.storageStatus !== "QUARANTINED") {
     throw new BusinessRuleError("Only a quarantined document can be scanned again.", 409);
   }
-  const bytes = await (await import("./storage")).getPrivateObject(doc.storageKey);
-  const outcome = scanOutcome(await scanForMalware(bytes, doc.fileName));
-  const updated = await prisma.businessDocument.update({
-    where: { id },
-    data: { storageStatus: outcome.storageStatus, quarantineReason: outcome.quarantineReason },
+  const bytes = await getPrivateObject(doc.storageKey);
+  const actualHash = sha256(bytes);
+  const outcome: ScanOutcome =
+    doc.sha256 && actualHash === doc.sha256
+      ? scanOutcome(await scanForMalware(bytes, doc.fileName))
+      : { storageStatus: "QUARANTINED", quarantineReason: CHECKSUM_MISMATCH_REASON, scanStatus: "FAILED", action: "scan.checksum_mismatch" };
+  // Apply the result only if the document still points at the bytes that were scanned.
+  const applied = await prisma.businessDocument.updateMany({
+    where: { id, storageKey: doc.storageKey, sha256: doc.sha256, storageStatus: "QUARANTINED" },
+    data: {
+      storageStatus: outcome.storageStatus,
+      quarantineReason: outcome.quarantineReason,
+      scanStatus: outcome.scanStatus,
+      scannedSha256: actualHash,
+      scannedAt: new Date(),
+    },
   });
+  if (applied.count !== 1) {
+    await logDocumentAccess(id, "owner", null, "scan.stale_result_discarded");
+    throw new BusinessRuleError("The document changed while it was being scanned. Scan it again.", 409);
+  }
   await logDocumentAccess(id, "owner", null, outcome.action);
-  return updated;
+  return prisma.businessDocument.findUniqueOrThrow({ where: { id } });
 }
 
 export function documentVisibleToScope(

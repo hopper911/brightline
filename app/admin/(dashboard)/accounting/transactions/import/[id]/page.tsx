@@ -7,6 +7,7 @@ import { buttonClass, Card, EmptyState, Field, Flash, PageHeader, Select, Status
 import { labelize } from "@/lib/business-accounting/constants";
 import { formatMoney, isoDate } from "@/lib/business-accounting/money";
 import type { ColumnMapping } from "@/lib/business-accounting/imports";
+import { scanCleared } from "@/lib/business-accounting/file-access";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Import · Accounting · Admin", robots: { index: false, follow: false } };
@@ -32,6 +33,7 @@ export default async function ImportPage({
   const mapping = (batch.columnMapping ?? {}) as Partial<ColumnMapping>;
   const headerOptions = headers.map((h) => ({ value: h, label: h }));
   const isCsv = headers.length > 0;
+  const sourceCleared = scanCleared({ scanStatus: batch.scanStatus, scannedSha256: batch.scannedSha256, sha256: batch.fileHash });
   const validRows = batch.rows.filter((r) => !r.validationError && !r.isDuplicate && r.normalizedDate).length;
 
   return (
@@ -41,9 +43,13 @@ export default async function ImportPage({
         description={`Source: ${labelize(batch.sourceType)}. Account: ${batch.financialAccount?.nickname ?? "none"}. Ownership context: ${labelize(batch.ownershipContext)}. The original file is stored privately.`}
         actions={
           <>
-            <a href={`/api/admin/accounting/imports/${batch.id}/source`} className="rounded-lg border border-white/20 px-3 py-2 text-sm text-white/80 hover:bg-white/5">
-              Download source file
-            </a>
+            {sourceCleared ? (
+              <a href={`/api/admin/accounting/imports/${batch.id}/source`} className="rounded-lg border border-white/20 px-3 py-2 text-sm text-white/80 hover:bg-white/5">
+                Download source file
+              </a>
+            ) : (
+              <span className="rounded-lg border border-white/10 px-3 py-2 text-sm text-white/50">Source file held in quarantine until a malware scan clears it</span>
+            )}
             <Link href="/admin/accounting/transactions" className="rounded-lg border border-white/20 px-3 py-2 text-sm text-white/80 hover:bg-white/5">
               Back to transactions
             </Link>

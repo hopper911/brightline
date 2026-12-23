@@ -15,6 +15,7 @@ import { loadAccountantScope, scopeAllowsRecord } from "./access";
 import { addRequestMessage, createAccountantInvitation, createAccountantRequest, revokeAccountantAccess, revokeAccountantSessions } from "./accountant-access";
 import { FORMATION_CHECKLIST } from "./constants";
 import { rescanBusinessDocument, uploadBusinessDocument } from "./documents";
+import { documentRestorable } from "./file-access";
 import { scanForMalware } from "./malware-scan";
 import {
   assignBrandToEntity,
@@ -25,7 +26,7 @@ import {
   updateLegalEntity,
   BusinessRuleError,
 } from "./entities";
-import { generateExportPackage } from "./export-package";
+import { generateExportPackage, OWNER_PACKAGE_PERMISSIONS } from "./export-package";
 import { confirmImport, createImportBatch, previewImport, type ColumnMapping } from "./imports";
 import { parseAmount, parseStrictDate } from "./money";
 import { createRegistration, parseApplicability, updateRegistration } from "./registrations";
@@ -582,16 +583,24 @@ export async function updateDocumentAction(formData: FormData) {
       if (rescanned.storageStatus === "REJECTED") return `Malware scan rejected the document: ${rescanned.quarantineReason}`;
       return rescanned.quarantineReason ?? "The document remains quarantined.";
     } else if (action === "restore") {
-      const current = await prisma.businessDocument.findUnique({ where: { id }, select: { quarantineReason: true, storageStatus: true } });
+      const current = await prisma.businessDocument.findUnique({
+        where: { id },
+        select: { quarantineReason: true, storageStatus: true, scanStatus: true, scannedSha256: true, sha256: true, storageKey: true },
+      });
       if (!current) throw new BusinessRuleError("Document not found.", 404);
       if (current.storageStatus !== "ARCHIVED") {
         throw new BusinessRuleError("Only an archived document can be restored.", 409);
       }
-      if (current.quarantineReason) {
+      if (current.quarantineReason || !documentRestorable(current)) {
         throw new BusinessRuleError("A file that was not cleared by a malware scan cannot be restored. Upload a valid replacement.", 409);
       }
-      data.storageStatus = "AVAILABLE";
-      data.archivedAt = null;
+      const restored = await prisma.businessDocument.updateMany({
+        where: { id, storageStatus: "ARCHIVED", storageKey: current.storageKey, scanStatus: "CLEAN", scannedSha256: current.sha256 },
+        data: { storageStatus: "AVAILABLE", archivedAt: null },
+      });
+      if (restored.count !== 1) throw new BusinessRuleError("The document changed. Reload and try again.", 409);
+      await ownerAudit("business.document.restore", "BusinessDocument", id);
+      return "Document restored.";
     } else if (action === "share") {
       data.sharedWithAccountant = formData.get("sharedWithAccountant") === "on";
     } else {
@@ -921,7 +930,16 @@ export async function generatePackageAction(formData: FormData) {
         includeDocuments: formData.get("includeDocuments") === "on",
       },
       scope,
-      { generatedBy: ctx.kind, accountantId: ctx.kind === "accountant" ? ctx.accountantAccess.id : null }
+      { generatedBy: ctx.kind, accountantId: ctx.kind === "accountant" ? ctx.accountantAccess.id : null },
+      ctx.kind === "accountant"
+        ? {
+            canViewTransactions: ctx.permissions.canViewTransactions,
+            canViewInvoices: ctx.permissions.canViewInvoices,
+            canViewPayments: ctx.permissions.canViewPayments,
+            canViewExpenses: ctx.permissions.canViewExpenses,
+            canDownloadDocuments: ctx.permissions.canDownloadDocuments,
+          }
+        : OWNER_PACKAGE_PERMISSIONS
     );
     packageId = result.record.id;
     await auditAccountantAction({ ctx, action: "accounting.export.package", entityType: "AccountingExportPackage", entityId: packageId });

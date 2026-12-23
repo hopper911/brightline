@@ -8,6 +8,7 @@ import { documentScopeWhere } from "./documents";
 import { BusinessRuleError } from "./entities";
 import { isoDate, sumMoney } from "./money";
 import { scopeWhere, type AccountantScope } from "./access";
+import { scanCleared } from "./file-access";
 import { buildBusinessDocumentKey, getPrivateObject, putPrivateObject } from "./storage";
 import { labelize } from "./constants";
 
@@ -68,7 +69,42 @@ function safeEntryName(name: string): string {
   return name.replace(/[\\/:*?"<>|]+/g, "_").replace(/\.\.+/g, "_").slice(0, 150) || "file";
 }
 
-export async function collectPackage(selection: PackageSelection, scope: AccountantScope) {
+/** Accountant permissions that gate individual package sections. Export permission never overrides them. */
+export type PackagePermissions = {
+  canViewTransactions: boolean;
+  canViewInvoices: boolean;
+  canViewPayments: boolean;
+  canViewExpenses: boolean;
+  canDownloadDocuments: boolean;
+};
+
+export const PACKAGE_SECTION_PERMISSIONS = {
+  transactions: "canViewTransactions",
+  invoices: "canViewInvoices",
+  payments: "canViewPayments",
+  expenses: "canViewExpenses",
+  documents: "canDownloadDocuments",
+} as const satisfies Record<string, keyof PackagePermissions>;
+
+export type PackageSection = keyof typeof PACKAGE_SECTION_PERMISSIONS;
+
+export const OWNER_PACKAGE_PERMISSIONS: PackagePermissions = {
+  canViewTransactions: true,
+  canViewInvoices: true,
+  canViewPayments: true,
+  canViewExpenses: true,
+  canDownloadDocuments: true,
+};
+
+export function permittedPackageSections(permissions: PackagePermissions): PackageSection[] {
+  return (Object.keys(PACKAGE_SECTION_PERMISSIONS) as PackageSection[]).filter((s) => permissions[PACKAGE_SECTION_PERMISSIONS[s]]);
+}
+
+export async function collectPackage(
+  selection: PackageSelection,
+  scope: AccountantScope,
+  permissions: PackagePermissions = OWNER_PACKAGE_PERMISSIONS
+) {
   const { start, end } = periodFor(selection);
   const range = dateRange(start, end);
   const entityFilter = selection.legalEntityId ? { legalEntityId: selection.legalEntityId } : {};
@@ -136,7 +172,7 @@ export async function collectPackage(selection: PackageSelection, scope: Account
             documentScopeWhere(scope),
             entityFilter,
             txBrand,
-            { storageStatus: "AVAILABLE" },
+            { storageStatus: "AVAILABLE", scanStatus: "CLEAN" },
             selection.categories.length ? { category: { in: selection.categories } } : {},
             selection.taxYear ? { OR: [{ taxYear: selection.taxYear }, { taxYear: null }] } : {},
           ],
@@ -154,7 +190,25 @@ export async function collectPackage(selection: PackageSelection, scope: Account
       }),
     ]);
 
-  return { start, end, entity, brand, registrations, transactions, invoices, payments, expenses, assets, documents, requests, accounts, receipts };
+  const sections = permittedPackageSections(permissions);
+  const allowed = (section: PackageSection) => sections.includes(section);
+  return {
+    start,
+    end,
+    entity,
+    brand,
+    registrations,
+    transactions: allowed("transactions") ? transactions : [],
+    invoices: allowed("invoices") ? invoices : [],
+    payments: allowed("payments") ? payments : [],
+    expenses: allowed("expenses") ? expenses : [],
+    assets,
+    documents: allowed("documents") ? documents.filter(scanCleared) : [],
+    requests,
+    accounts: allowed("transactions") ? accounts : [],
+    receipts: allowed("expenses") ? receipts : [],
+    sections,
+  };
 }
 
 export type PackageManifest = {
@@ -166,15 +220,18 @@ export type PackageManifest = {
   totals: Record<string, string>;
   knownMissingRecords: string[];
   unresolvedClassificationIssues: string[];
+  /** Permission-gated sections included in this package. */
+  sections?: PackageSection[];
   notice: string;
 };
 
 export async function generateExportPackage(
   selection: PackageSelection,
   scope: AccountantScope,
-  actor: { generatedBy: string; accountantId: string | null }
+  actor: { generatedBy: string; accountantId: string | null },
+  permissions: PackagePermissions = OWNER_PACKAGE_PERMISSIONS
 ) {
-  const data = await collectPackage(selection, scope);
+  const data = await collectPackage(selection, scope, permissions);
   const files: ZipFile[] = [];
   const manifestFiles: PackageManifest["files"] = [];
   const add = (name: string, content: Buffer | string, records?: number) => {
@@ -369,6 +426,9 @@ export async function generateExportPackage(
     ...missingTransactions.map((t) => `Transaction ${isoDate(t.transactionDate)} ${t.counterparty ?? ""} ${t.amount.toFixed(2)}: no receipt attached`),
     ...missingExpenses.map((e) => `Studio expense ${isoDate(e.date)} ${e.title ?? e.vendor ?? e.category} ${e.amount.toFixed(2)}: no receipt attached`),
     ...data.registrations.filter((r) => r.applicability === "REQUIRED" && !r.verified).map((r) => `Registration ${r.registrationType} (${r.jurisdiction}): not verified`),
+    ...(Object.keys(PACKAGE_SECTION_PERMISSIONS) as PackageSection[])
+      .filter((section) => !data.sections.includes(section))
+      .map((section) => `Section "${section}" omitted: not permitted for this account`),
   ];
   add("missing-documents.csv", rowsToCsv(["item"], missing.map((m) => [m])), missing.length);
 
@@ -462,6 +522,7 @@ export async function generateExportPackage(
     totals,
     knownMissingRecords: missing,
     unresolvedClassificationIssues: unresolved,
+    sections: data.sections,
     notice:
       "Provisional bookkeeping export generated from recorded data. These figures are not audited or CPA-certified financial statements.",
   };

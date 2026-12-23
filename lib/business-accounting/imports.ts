@@ -4,11 +4,26 @@ import { prisma } from "@/lib/prisma";
 import { parseCsv } from "./csv";
 import { BusinessRuleError } from "./entities";
 import { parseAmount, parseStrictDate } from "./money";
-import { buildBusinessDocumentKey, putPrivateObject, sha256 } from "./storage";
+import { scanOutcome } from "./documents";
+import { fileExtension, validateUpload } from "./file-validation";
+import { scanForMalware } from "./malware-scan";
+import { buildBusinessDocumentKey, deletePrivateObject, putPrivateObject, sha256 } from "./storage";
 import { parseOwnershipContext, parseTransactionType, TRANSACTION_TYPES } from "./transactions";
 
 export const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 export const MAX_IMPORT_ROWS = 5000;
+export const MAX_IMPORT_COLUMNS = 100;
+export const MAX_IMPORT_CELL_CHARS = 2000;
+const IMPORT_EXTENSIONS = new Set(["csv", "txt", "pdf", "xlsx"]);
+const IMPORT_TX_OPTIONS = { maxWait: 10_000, timeout: 120_000 };
+
+function decodeUtf8(bytes: Buffer): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new BusinessRuleError("CSV imports must be UTF-8 text.");
+  }
+}
 
 export type ColumnMapping = {
   date: string;
@@ -169,7 +184,12 @@ export async function createImportBatch(input: {
   if (input.bytes.length === 0) throw new BusinessRuleError("The file is empty.");
   if (input.bytes.length > MAX_IMPORT_BYTES) throw new BusinessRuleError("Import files must be 5 MB or smaller.");
   const sourceType = text(input.sourceType, 40) ?? "CSV";
-  const isCsv = /\.csv$/i.test(input.fileName) || sourceType === "CSV";
+  const validation = validateUpload({ fileName: input.fileName, declaredType: input.contentType, bytes: input.bytes });
+  if (!validation.ok) throw new BusinessRuleError(validation.reason);
+  if (!IMPORT_EXTENSIONS.has(fileExtension(validation.safeName))) {
+    throw new BusinessRuleError("Import files must be CSV, TXT, PDF, or XLSX.");
+  }
+  const isCsv = validation.mimeType === "text/csv" || (validation.mimeType === "text/plain" && sourceType === "CSV");
   const accountId = text(input.financialAccountId, 64);
   if (accountId) {
     const account = await prisma.financialAccount.findUnique({ where: { id: accountId } });
@@ -181,47 +201,65 @@ export async function createImportBatch(input: {
     throw new BusinessRuleError("Choose the legal entity for transactions owned by an entity.");
   }
 
-  const storageKey = buildBusinessDocumentKey(input.fileName, "imports");
-  await putPrivateObject(storageKey, input.bytes, input.contentType || "application/octet-stream");
-
+  // All content limits are enforced before anything is written to storage.
   let headers: string[] = [];
-  let rowCount = 0;
+  let dataRows: string[][] = [];
   if (isCsv) {
-    const table = parseCsv(input.bytes.toString("utf8"));
+    const table = parseCsv(decodeUtf8(input.bytes));
     headers = (table[0] ?? []).map((h) => h.trim());
-    rowCount = Math.max(table.length - 1, 0);
-    if (rowCount > MAX_IMPORT_ROWS) throw new BusinessRuleError(`Import files are limited to ${MAX_IMPORT_ROWS} rows.`);
+    if (headers.length === 0 || headers.every((h) => !h)) throw new BusinessRuleError("The CSV file has no header row.");
+    if (headers.length > MAX_IMPORT_COLUMNS) throw new BusinessRuleError(`Import files are limited to ${MAX_IMPORT_COLUMNS} columns.`);
+    dataRows = table.slice(1).filter((cells) => cells.some((c) => c.trim()));
+    if (dataRows.length > MAX_IMPORT_ROWS) throw new BusinessRuleError(`Import files are limited to ${MAX_IMPORT_ROWS} rows.`);
+    if (dataRows.some((cells) => cells.length > MAX_IMPORT_COLUMNS || cells.some((c) => c.length > MAX_IMPORT_CELL_CHARS))) {
+      throw new BusinessRuleError("The CSV file contains rows or cells that exceed the import limits.");
+    }
   }
 
-  const batch = await prisma.transactionImportBatch.create({
-    data: {
-      fileName: input.fileName.slice(0, 200),
-      sourceType,
-      storageKey,
-      financialAccountId: accountId,
-      legalEntityId,
-      brandId: text(input.brandId, 64),
-      ownershipContext,
-      status: "UPLOADED",
-      headers,
-      columnMapping: isCsv ? guessMapping(headers) : undefined,
-      rowCount,
-      fileHash: sha256(input.bytes),
-    },
-  });
+  const fileHash = sha256(input.bytes);
+  const scan = scanOutcome(await scanForMalware(input.bytes, validation.safeName));
+  if (scan.scanStatus === "INFECTED") throw new BusinessRuleError(`${scan.quarantineReason} The file was not stored.`);
 
-  if (isCsv) {
-    await prisma.transactionImportRow.createMany({
-      data: (parseCsv(input.bytes.toString("utf8")).slice(1)).map((cells, i) => {
-        const raw: Record<string, string> = {};
-        headers.forEach((h, j) => {
-          raw[h] = (cells[j] ?? "").trim();
+  const storageKey = buildBusinessDocumentKey(validation.safeName, "imports");
+  await putPrivateObject(storageKey, input.bytes, validation.mimeType);
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const batch = await tx.transactionImportBatch.create({
+        data: {
+          fileName: input.fileName.slice(0, 200),
+          sourceType,
+          storageKey,
+          financialAccountId: accountId,
+          legalEntityId,
+          brandId: text(input.brandId, 64),
+          ownershipContext,
+          status: "UPLOADED",
+          headers,
+          columnMapping: isCsv ? guessMapping(headers) : undefined,
+          rowCount: dataRows.length,
+          fileHash,
+          scanStatus: scan.scanStatus,
+          scannedSha256: fileHash,
+          scannedAt: new Date(),
+        },
+      });
+      if (dataRows.length) {
+        await tx.transactionImportRow.createMany({
+          data: dataRows.map((cells, i) => {
+            const raw: Record<string, string> = {};
+            headers.forEach((h, j) => {
+              raw[h] = (cells[j] ?? "").trim();
+            });
+            return { batchId: batch.id, rowNumber: i + 2, raw };
+          }),
         });
-        return { batchId: batch.id, rowNumber: i + 2, raw };
-      }),
-    });
+      }
+      return batch;
+    }, IMPORT_TX_OPTIONS);
+  } catch (e) {
+    await deletePrivateObject(storageKey).catch(() => undefined);
+    throw e;
   }
-  return batch;
 }
 
 export async function previewImport(batchId: string, mapping: ColumnMapping) {
@@ -256,6 +294,11 @@ export async function previewImport(batchId: string, mapping: ColumnMapping) {
   const manualKeys = new Set(manualMatches.map((m) => `${m.transactionDate.toISOString().slice(0, 10)}|${m.amount.toFixed(2)}`));
 
   await prisma.$transaction(async (tx) => {
+    const open = await tx.transactionImportBatch.updateMany({
+      where: { id: batchId, status: { in: ["UPLOADED", "PREVIEWED"] } },
+      data: { status: "PREVIEWED" },
+    });
+    if (open.count !== 1) throw new BusinessRuleError("This import has already been confirmed.", 409);
     for (const row of normalized) {
       const duplicate =
         Boolean(row.fingerprint && existingSet.has(row.fingerprint)) ||
@@ -284,7 +327,7 @@ export async function previewImport(batchId: string, mapping: ColumnMapping) {
         invalidCount: normalized.filter((r) => r.error).length,
       },
     });
-  });
+  }, IMPORT_TX_OPTIONS);
   const duplicateCount = await prisma.transactionImportRow.count({ where: { batchId, isDuplicate: true } });
   await prisma.transactionImportBatch.update({ where: { id: batchId }, data: { duplicateCount } });
   return prisma.transactionImportBatch.findUniqueOrThrow({
@@ -297,10 +340,7 @@ export async function confirmImport(
   batchId: string,
   options: { brandId?: string | null; ownershipContext?: string | null; legalEntityId?: string | null; flagClassification?: boolean } = {}
 ) {
-  const batch = await prisma.transactionImportBatch.findUnique({
-    where: { id: batchId },
-    include: { rows: { orderBy: { rowNumber: "asc" } } },
-  });
+  const batch = await prisma.transactionImportBatch.findUnique({ where: { id: batchId } });
   if (!batch) throw new BusinessRuleError("Import not found.", 404);
   if (batch.status === "CONFIRMED") {
     return { imported: 0, skippedDuplicates: batch.duplicateCount, alreadyConfirmed: true };
@@ -314,12 +354,26 @@ export async function confirmImport(
   const legalEntityId = ownershipContext === "ENTITY" ? text(options.legalEntityId, 64) ?? batch.legalEntityId : null;
   if (ownershipContext === "ENTITY" && !legalEntityId) throw new BusinessRuleError("Choose the legal entity.");
   const brandId = text(options.brandId, 64) ?? batch.brandId;
-  const mapping = (batch.columnMapping ?? {}) as ColumnMapping;
 
   let imported = 0;
   let skippedDuplicates = 0;
+  let alreadyConfirmed = false;
   await prisma.$transaction(async (tx) => {
-    for (const row of batch.rows) {
+    // Claim the batch first; a concurrent confirmation waits on this row lock and then finds it confirmed.
+    const claimed = await tx.transactionImportBatch.updateMany({
+      where: { id: batchId, status: "PREVIEWED" },
+      data: { status: "CONFIRMED", confirmedAt: new Date() },
+    });
+    if (claimed.count !== 1) {
+      alreadyConfirmed = true;
+      return;
+    }
+    // Serialize confirmations per account so rows without an account cannot be imported twice concurrently.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`accounting-import:${batch.financialAccountId ?? "none"}`}))`;
+    const rows = await tx.transactionImportRow.findMany({ where: { batchId }, orderBy: { rowNumber: "asc" } });
+    const fresh = await tx.transactionImportBatch.findUniqueOrThrow({ where: { id: batchId }, select: { columnMapping: true } });
+    const mapping = (fresh.columnMapping ?? {}) as ColumnMapping;
+    for (const row of rows) {
       if (row.validationError || !row.normalizedDate || !row.normalizedAmount || !row.fingerprint) continue;
       if (row.isDuplicate) {
         skippedDuplicates += 1;
@@ -380,6 +434,10 @@ export async function confirmImport(
         ownershipContext,
       },
     });
-  });
+  }, IMPORT_TX_OPTIONS);
+  if (alreadyConfirmed) {
+    const current = await prisma.transactionImportBatch.findUnique({ where: { id: batchId }, select: { duplicateCount: true } });
+    return { imported: 0, skippedDuplicates: current?.duplicateCount ?? 0, alreadyConfirmed: true };
+  }
   return { imported, skippedDuplicates, alreadyConfirmed: false };
 }

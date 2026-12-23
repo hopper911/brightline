@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getPrivateObject, signedPrivateDownload, usesLocalStorage } from "@/lib/business-accounting/storage";
 import { loadAccountantScope, scopeAllowsRecord } from "@/lib/business-accounting/access";
 import { documentVisibleToScope } from "@/lib/business-accounting/documents";
+import { documentFileAccess, versionFileAccess } from "@/lib/business-accounting/file-access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,6 +15,7 @@ async function keyBelongsToAuthorizedRecord(
   ctx: NonNullable<Awaited<ReturnType<typeof getAccountantPortalContextFromRequest>>>
 ): Promise<boolean> {
   const scope = await loadAccountantScope(ctx);
+  const can = (flag: "canViewExpenses" | "canViewInvoices") => ctx.kind === "owner" || ctx.permissions[flag] === true;
 
   const [receipt, document, expense, invoice, businessDocument, version] = await Promise.all([
     prisma.accountingReceipt.findFirst({
@@ -44,6 +46,7 @@ async function keyBelongsToAuthorizedRecord(
   ]);
 
   if (receipt) {
+    if (!can("canViewExpenses")) return false;
     if (!scopeAllowsRecord(scope, receipt)) return false;
     if (receipt.studioExpense && !scopeAllowsRecord(scope, receipt.studioExpense)) return false;
     return true;
@@ -59,15 +62,15 @@ async function keyBelongsToAuthorizedRecord(
     }
     return scopeAllowsRecord(scope, document);
   }
-  if (expense) return scopeAllowsRecord(scope, expense);
-  if (invoice) return scopeAllowsRecord(scope, invoice);
+  if (expense) return can("canViewExpenses") && scopeAllowsRecord(scope, expense);
+  if (invoice) return can("canViewInvoices") && scopeAllowsRecord(scope, invoice);
   if (businessDocument) {
-    if (ctx.kind === "owner") return businessDocument.storageStatus === "AVAILABLE" || businessDocument.storageStatus === "ARCHIVED";
-    return businessDocument.storageStatus === "AVAILABLE" && documentVisibleToScope(scope, businessDocument);
+    if (!documentFileAccess(businessDocument, ctx.kind).allowed) return false;
+    return documentVisibleToScope(scope, businessDocument);
   }
   if (version) {
-    // Previous versions are available to the owner only.
-    return ctx.kind === "owner" && (version.document.storageStatus === "AVAILABLE" || version.document.storageStatus === "ARCHIVED");
+    if (!versionFileAccess(version, ctx.kind).allowed) return false;
+    return documentVisibleToScope(scope, version.document);
   }
   return false;
 }

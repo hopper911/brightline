@@ -2204,9 +2204,49 @@ model AccountantAccess {
   invitations       AccountantInvitation[]
   requests          AccountantRequest[]
   requestMessages   AccountantRequestMessage[]
+  sessions          AccountantSession[]
 
   @@index([isActive])
   @@index([accessExpiresAt])
+}
+
+/// Server-side accountant session. `id` is the SHA-256 of the session identifier carried in the cookie.
+model AccountantSession {
+  id                 String    @id
+  accountantAccessId String
+  createdAt          DateTime  @default(now())
+  lastSeenAt         DateTime  @default(now())
+  expiresAt          DateTime
+  revokedAt          DateTime?
+
+  accountantAccess AccountantAccess @relation(fields: [accountantAccessId], references: [id], onDelete: Cascade)
+
+  @@index([accountantAccessId])
+  @@index([expiresAt])
+}
+
+/// Server-side owner session. `id` is the SHA-256 of the session identifier carried in the cookie.
+model AdminSession {
+  id            String    @id
+  createdAt     DateTime  @default(now())
+  lastSeenAt    DateTime  @default(now())
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  revokedReason String?
+  mfaVerified   Boolean   @default(false)
+
+  @@index([expiresAt])
+}
+
+/// Owner authenticator factor. Enforcement at login is controlled separately by ADMIN_MFA_ENFORCED.
+model AdminMfaFactor {
+  id                 String    @id @default(cuid())
+  secretEncrypted    String
+  enabledAt          DateTime?
+  lastUsedStep       Int?
+  recoveryCodeHashes Json      @default("[]")
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 }
 
 model AccountantPermission {

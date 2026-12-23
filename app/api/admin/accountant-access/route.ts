@@ -48,7 +48,11 @@ export async function POST(req: Request) {
     ? await prisma.$transaction(async (tx) => {
         await tx.accountantAccess.update({
           where: { email },
-          data: { passwordHash, isActive: true },
+          data: { passwordHash, isActive: true, sessionVersion: { increment: 1 } },
+        });
+        await tx.accountantSession.updateMany({
+          where: { accountantAccessId: existing.id, revokedAt: null },
+          data: { revokedAt: new Date() },
         });
         if (!existing.permissions) {
           await tx.accountantPermission.create({

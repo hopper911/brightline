@@ -44,6 +44,7 @@ const csv = await import("./csv");
 const validation = await import("./file-validation");
 const auth = await import("@/lib/accountant/auth");
 const jwt = await import("@/lib/accountant/jwt");
+const { createAccountantSession } = await import("@/lib/accountant/session-store");
 const { GET: legacyDownload } = await import("@/app/api/accountant/download/route");
 const { GET: businessDownload } = await import("@/app/api/accountant/business-documents/[id]/download/route");
 const { GET: ownerBusinessDownload } = await import("@/app/api/admin/accounting/documents/[id]/download/route");
@@ -112,7 +113,7 @@ async function makeAccountant(label: string) {
     },
   });
   created.accountantIds.push(row.id);
-  const token = await jwt.signAccountantSessionToken(row.id, row.sessionVersion);
+  const token = await jwt.signAccountantSessionToken(row.id, row.sessionVersion, await createAccountantSession(row.id));
   return { id: row.id, email, cookie: `accountant_session=${token}` };
 }
 
@@ -532,7 +533,7 @@ describe.sequential("Business, Accounting & Compliance Center", () => {
     expect(visible.some((t) => t.legalEntityId === entityB)).toBe(false);
 
     const row = await prisma.accountantAccess.findUniqueOrThrow({ where: { id: invitedId } });
-    const token = await jwt.signAccountantSessionToken(invitedId, row.sessionVersion);
+    const token = await jwt.signAccountantSessionToken(invitedId, row.sessionVersion, await createAccountantSession(invitedId));
     const res = await accountantPayments(new Request("http://localhost/api/accountant/payments?take=100", { headers: { cookie: `accountant_session=${token}` } }));
     expect(res.status).toBe(200);
     const body = (await res.json()) as { payments: Array<{ amount: string | number }> };

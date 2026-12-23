@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { AccountantRequestStatus, AccountantRequestType, Prisma } from "@prisma/client";
 import { hashAccountantPassword } from "@/lib/accountant/auth";
 import { prisma } from "@/lib/prisma";
+import { revokeAccountantSessionRows } from "@/lib/accountant/session-store";
 import { BusinessRuleError } from "./entities";
 
 /** Restricted release mode: accountant invitations stay off unless explicitly enabled. */
@@ -168,6 +169,7 @@ export async function revokeAccountantAccess(accountantAccessId: string) {
     where: { id: accountantAccessId },
     data: { isActive: false, revokedAt: new Date(), sessionVersion: { increment: 1 } },
   });
+  await revokeAccountantSessionRows(accountantAccessId);
   await prisma.accountantInvitation.updateMany({
     where: { email: row.email, acceptedAt: null, revokedAt: null },
     data: { revokedAt: new Date() },
@@ -190,6 +192,7 @@ export async function revokeAccountantSessions(accountantAccessId: string) {
     where: { id: accountantAccessId },
     data: { sessionVersion: { increment: 1 } },
   });
+  await revokeAccountantSessionRows(accountantAccessId);
 }
 
 export async function createAccountantRequest(input: Record<string, unknown>, actor: { type: "owner" | "accountant"; accountantId: string | null }) {

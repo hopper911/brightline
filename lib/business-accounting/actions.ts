@@ -2,7 +2,8 @@
 
 import { Prisma, type ChecklistItemStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { auditAccountantAction } from "@/lib/accountant/auth";
+import { auditAccountantAction, currentAccountantSessionSid } from "@/lib/accountant/auth";
+import { revokeAccountantSessionRows } from "@/lib/accountant/session-store";
 import {
   errorMessage,
   finish,
@@ -887,6 +888,7 @@ export async function confirmTotpAction(formData: FormData) {
       where: { id: ctx.accountantAccess.id },
       data: { totpEnabled: true },
     });
+    await revokeAccountantSessionRows(ctx.accountantAccess.id, await currentAccountantSessionSid());
   });
 }
 
@@ -902,6 +904,7 @@ export async function disableTotpAction(formData: FormData) {
       where: { id: ctx.accountantAccess.id },
       data: { totpEnabled: false, totpSecret: null },
     });
+    await revokeAccountantSessionRows(ctx.accountantAccess.id, await currentAccountantSessionSid());
   });
 }
 

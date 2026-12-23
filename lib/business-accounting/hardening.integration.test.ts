@@ -23,6 +23,8 @@ function loadDevelopmentEnv() {
   }
 }
 loadDevelopmentEnv();
+// Tests use x-real-ip to give each scenario its own rate-limit bucket.
+process.env.TRUST_PROXY_HEADERS = "1";
 // Optional least-privilege runtime role rehearsal. The local-only guard below still applies.
 if (process.env.BUSINESS_ACCOUNTING_TEST_DATABASE_URL) {
   process.env.DATABASE_URL = process.env.BUSINESS_ACCOUNTING_TEST_DATABASE_URL;
@@ -53,9 +55,10 @@ const money = await import("./money");
 const validation = await import("./file-validation");
 const auth = await import("@/lib/accountant/auth");
 const jwt = await import("@/lib/accountant/jwt");
+const { createAccountantSession } = await import("@/lib/accountant/session-store");
 const legacyCsv = await import("@/lib/accountant/csv");
-const { createAdminSessionToken } = await import("@/lib/admin-session");
-const ownerCookie = `admin_access=${createAdminSessionToken()}`;
+const { issueAdminSession } = await import("@/lib/admin-session-store");
+const ownerCookie = `admin_access=${await issueAdminSession()}`;
 const { POST: login } = await import("@/app/api/accountant/login/route");
 const { GET: accountantDocumentDownload } = await import("@/app/api/accountant/business-documents/[id]/download/route");
 const { GET: ownerDocumentDownload } = await import("@/app/api/admin/accounting/documents/[id]/download/route");
@@ -127,7 +130,7 @@ async function makeAccountant(label: string, permissions: Partial<Record<string,
     },
   });
   created.accountantIds.push(row.id);
-  const token = await jwt.signAccountantSessionToken(row.id, row.sessionVersion);
+  const token = await jwt.signAccountantSessionToken(row.id, row.sessionVersion, await createAccountantSession(row.id));
   return { id: row.id, email, cookie: `accountant_session=${token}` };
 }
 

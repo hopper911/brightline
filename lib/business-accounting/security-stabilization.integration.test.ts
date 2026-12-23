@@ -41,8 +41,9 @@ const fileAccess = await import("./file-access");
 const storage = await import("./storage");
 const auth = await import("@/lib/accountant/auth");
 const jwt = await import("@/lib/accountant/jwt");
-const { createAdminSessionToken } = await import("@/lib/admin-session");
-const ownerCookie = `admin_access=${createAdminSessionToken()}`;
+const { createAccountantSession } = await import("@/lib/accountant/session-store");
+const { issueAdminSession } = await import("@/lib/admin-session-store");
+const ownerCookie = `admin_access=${await issueAdminSession()}`;
 const { GET: accountantDocumentDownload } = await import("@/app/api/accountant/business-documents/[id]/download/route");
 const { GET: ownerDocumentDownload } = await import("@/app/api/admin/accounting/documents/[id]/download/route");
 const { GET: accountantPackageDownload } = await import("@/app/api/accountant/business-exports/[id]/route");
@@ -134,7 +135,7 @@ async function makeAccountant(label: string, permissions: Partial<Record<string,
     },
   });
   created.accountantIds.push(row.id);
-  const token = await jwt.signAccountantSessionToken(row.id, row.sessionVersion);
+  const token = await jwt.signAccountantSessionToken(row.id, row.sessionVersion, await createAccountantSession(row.id));
   return { id: row.id, cookie: `accountant_session=${token}` };
 }
 

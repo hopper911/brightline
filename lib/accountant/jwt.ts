@@ -9,12 +9,16 @@ function secretKey(): Uint8Array | null {
   return new TextEncoder().encode(raw);
 }
 
-export async function signAccountantSessionToken(accountantAccessId: string, sessionVersion = 0): Promise<string> {
+export async function signAccountantSessionToken(
+  accountantAccessId: string,
+  sessionVersion: number,
+  sid: string
+): Promise<string> {
   const key = secretKey();
   if (!key) {
     throw new Error("ACCOUNTANT_SESSION_SECRET is not configured.");
   }
-  return new SignJWT({ sv: sessionVersion })
+  return new SignJWT({ sv: sessionVersion, sid })
     .setSubject(accountantAccessId)
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
@@ -22,18 +26,19 @@ export async function signAccountantSessionToken(accountantAccessId: string, ses
     .sign(key);
 }
 
-/** Returns the account id and session version carried by a valid accountant token. */
+/** Returns the account id, session version and server-side session id of a valid accountant token. */
 export async function readAccountantSessionClaims(
   token: string | null | undefined
-): Promise<{ id: string; sessionVersion: number } | null> {
+): Promise<{ id: string; sessionVersion: number; sid: string } | null> {
   if (!token?.trim()) return null;
   const key = secretKey();
   if (!key) return null;
   try {
     const { payload } = await jwtVerify(token.trim(), key, { algorithms: ["HS256"] });
     if (typeof payload.sub !== "string") return null;
+    if (typeof payload.sid !== "string" || !payload.sid) return null;
     const sv = typeof payload.sv === "number" ? payload.sv : 0;
-    return { id: payload.sub, sessionVersion: sv };
+    return { id: payload.sub, sessionVersion: sv, sid: payload.sid };
   } catch {
     return null;
   }

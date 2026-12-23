@@ -1,11 +1,9 @@
-const DEV_FALLBACK_ADMIN_CODE = "dev-admin";
+/** Minimum owner access code length outside local development. */
+export const MIN_DEPLOYED_ADMIN_CODE_LENGTH = 12;
 
+/** The configured owner access code. There is no built-in default. */
 export function getAdminAccessCode() {
-  if (process.env.ADMIN_ACCESS_CODE) return process.env.ADMIN_ACCESS_CODE;
-  if (process.env.NODE_ENV !== "production") return DEV_FALLBACK_ADMIN_CODE;
-  return null;
+  const code = process.env.ADMIN_ACCESS_CODE?.trim();
+  return code ? code : null;
 }
 
-export function getAdminSigningKey() {
-  return process.env.ADMIN_ACCESS_CODE || process.env.NEXTAUTH_SECRET || getAdminAccessCode();
-}

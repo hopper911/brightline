@@ -2,9 +2,11 @@ import { cookies, headers } from "next/headers";
 import type { AccountantPermission, AccountantAccess } from "@prisma/client";
 import { compare, hash } from "bcryptjs";
 import { hasAdminAccess, hasAdminAccessFromRequest } from "@/lib/admin-auth";
+import { adminCookieSecure } from "@/lib/admin-cookie";
 import { prisma } from "@/lib/prisma";
 import { ACCOUNTANT_SESSION_COOKIE, ACCOUNTANT_SESSION_MAX_AGE_SEC } from "@/lib/accountant/constants";
 import { readAccountantSessionClaims, signAccountantSessionToken } from "@/lib/accountant/jwt";
+import { accountantSessionIsLive, createAccountantSession } from "@/lib/accountant/session-store";
 import type { Prisma } from "@prisma/client";
 
 const SALT_ROUNDS = 12;
@@ -88,6 +90,7 @@ export async function getAccountantPortalContext(): Promise<AccountantPortalCont
   if (!row.isActive || row.revokedAt) return null;
   if (row.sessionVersion !== claims.sessionVersion) return null;
   if (row.accessExpiresAt && row.accessExpiresAt.getTime() < Date.now()) return null;
+  if (!(await accountantSessionIsLive(claims.sid, row.id))) return null;
 
   return {
     kind: "accountant",
@@ -98,7 +101,7 @@ export async function getAccountantPortalContext(): Promise<AccountantPortalCont
 
 /** Route handlers — prefer request cookies for consistency with proxy. */
 export async function getAccountantPortalContextFromRequest(req: Request): Promise<AccountantPortalContext | null> {
-  if (hasAdminAccessFromRequest(req)) {
+  if (await hasAdminAccessFromRequest(req)) {
     return { kind: "owner", permissions: { ...OWNER_SYNTHETIC_PERMISSIONS }, accountantAccess: null };
   }
   const rawCookie = req.headers.get("cookie") ?? "";
@@ -114,12 +117,24 @@ export async function getAccountantPortalContextFromRequest(req: Request): Promi
   if (!row.isActive || row.revokedAt) return null;
   if (row.sessionVersion !== claims.sessionVersion) return null;
   if (row.accessExpiresAt && row.accessExpiresAt.getTime() < Date.now()) return null;
+  if (!(await accountantSessionIsLive(claims.sid, row.id))) return null;
 
   return {
     kind: "accountant",
     permissions: permissionRecordToMap(row.permissions),
     accountantAccess: row as AccountantAccess & { permissions: AccountantPermission },
   };
+}
+
+/** Server-side session id of the accountant cookie on the current request, if valid. */
+export async function currentAccountantSessionSid(): Promise<string | null> {
+  const jar = await cookies();
+  const claims = await readAccountantSessionClaims(jar.get(ACCOUNTANT_SESSION_COOKIE)?.value ?? null);
+  return claims?.sid ?? null;
+}
+
+export function accountantSessionTokenFromRequest(req: Request): string | null {
+  return parseCookie(req.headers.get("cookie") ?? "", ACCOUNTANT_SESSION_COOKIE);
 }
 
 function parseCookie(header: string, name: string): string | null {
@@ -175,27 +190,19 @@ export function accountantSessionCookieOptions(req: Request): {
   path: string;
   maxAge: number;
 } {
-  const secure =
-    process.env.NODE_ENV === "production" &&
-    (req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() === "https" ||
-      (() => {
-        try {
-          return new URL(req.url).protocol === "https:";
-        } catch {
-          return false;
-        }
-      })());
   return {
     httpOnly: true,
     sameSite: "lax",
-    secure,
+    secure: adminCookieSecure(req),
     path: "/",
     maxAge: ACCOUNTANT_SESSION_MAX_AGE_SEC,
   };
 }
 
+/** Every sign-in gets a fresh server-side session, so a pre-set cookie can never be fixated. */
 export async function issueAccountantSessionCookie(accessId: string, req: Request, sessionVersion = 0) {
-  const token = await signAccountantSessionToken(accessId, sessionVersion);
+  const sid = await createAccountantSession(accessId);
+  const token = await signAccountantSessionToken(accessId, sessionVersion, sid);
   return {
     name: ACCOUNTANT_SESSION_COOKIE,
     value: token,

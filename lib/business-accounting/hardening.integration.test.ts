@@ -443,6 +443,15 @@ describe("Accountant authentication lifecycle", () => {
       await expect(accountantAccess.acceptAccountantInvitation(token, PASSWORD)).rejects.toThrow(/disabled in restricted release mode/);
       expect(await prisma.accountantInvitation.count({ where: { email: `${RUN}-blocked@example.test` } })).toBe(0);
       expect((await prisma.accountantInvitation.findFirstOrThrow({ where: { email } })).acceptedAt).toBeNull();
+      const direct = await accountantAccessAdmin(
+        new Request("http://localhost/api/admin/accountant-access", {
+          method: "POST",
+          headers: { cookie: ownerCookie, "content-type": "application/json" },
+          body: JSON.stringify({ email: `${RUN}-direct@example.test`, password: PASSWORD }),
+        })
+      );
+      expect(direct.status).toBe(403);
+      expect(await prisma.accountantAccess.count({ where: { email: `${RUN}-direct@example.test` } })).toBe(0);
     } finally {
       process.env.BUSINESS_ACCOUNTING_ACCOUNTANT_INVITATIONS = previous;
     }

@@ -68,7 +68,7 @@ export default async function AccountantSettingsPage({
         </dl>
         <p className="mt-4 text-xs text-white/45">
           Password changes are issued by an operator via{" "}
-          <code className="text-white/55">POST /api/admin/accountant-access</code>.
+          <code className="text-white/55">POST /api/admin/accountant-access</code> when accountant access is enabled.
         </p>
       </section>
 

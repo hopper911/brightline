@@ -4,6 +4,13 @@ import { hashAccountantPassword } from "@/lib/accountant/auth";
 import { prisma } from "@/lib/prisma";
 import { BusinessRuleError } from "./entities";
 
+/** Restricted release mode: accountant invitations stay off unless explicitly enabled. */
+export function accountantInvitationsEnabled(): boolean {
+  return process.env.BUSINESS_ACCOUNTING_ACCOUNTANT_INVITATIONS === "1";
+}
+
+const INVITATIONS_DISABLED = "Accountant invitations are disabled in restricted release mode.";
+
 export const REQUEST_TYPES: AccountantRequestType[] = [
   "MISSING_RECEIPT",
   "UNCLEAR_EXPENSE_CLASSIFICATION",
@@ -48,6 +55,7 @@ export async function createAccountantInvitation(input: {
   expiresInDays?: unknown;
   accessExpiresAt?: unknown;
 }) {
+  if (!accountantInvitationsEnabled()) throw new BusinessRuleError(INVITATIONS_DISABLED, 403);
   const email = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new BusinessRuleError("Enter a valid email address.");
   const legalEntityIds = ids(input.legalEntityIds);
@@ -94,6 +102,7 @@ export async function getInvitationByToken(token: string) {
 }
 
 export async function acceptAccountantInvitation(token: string, password: string) {
+  if (!accountantInvitationsEnabled()) throw new BusinessRuleError(INVITATIONS_DISABLED, 403);
   const invitation = await getInvitationByToken(token);
   if (!invitation) throw new BusinessRuleError("This invitation link is not valid.", 404);
   if (invitation.revokedAt) throw new BusinessRuleError("This invitation was revoked.", 403);

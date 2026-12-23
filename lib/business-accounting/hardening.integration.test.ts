@@ -429,6 +429,25 @@ async function accountantContext(id: string) {
 }
 
 describe("Accountant authentication lifecycle", () => {
+  it("refuses to create or accept invitations in restricted release mode", async () => {
+    const email = `${RUN}-restricted@example.test`;
+    created.invitationEmails.push(email);
+    const { token } = await accountantAccess.createAccountantInvitation({ email, legalEntityIds: [entityA], expiresInDays: 2 });
+    const previous = process.env.BUSINESS_ACCOUNTING_ACCOUNTANT_INVITATIONS;
+    process.env.BUSINESS_ACCOUNTING_ACCOUNTANT_INVITATIONS = "";
+    try {
+      expect(accountantAccess.accountantInvitationsEnabled()).toBe(false);
+      await expect(
+        accountantAccess.createAccountantInvitation({ email: `${RUN}-blocked@example.test`, legalEntityIds: [entityA] })
+      ).rejects.toThrow(/disabled in restricted release mode/);
+      await expect(accountantAccess.acceptAccountantInvitation(token, PASSWORD)).rejects.toThrow(/disabled in restricted release mode/);
+      expect(await prisma.accountantInvitation.count({ where: { email: `${RUN}-blocked@example.test` } })).toBe(0);
+      expect((await prisma.accountantInvitation.findFirstOrThrow({ where: { email } })).acceptedAt).toBeNull();
+    } finally {
+      process.env.BUSINESS_ACCOUNTING_ACCOUNTANT_INVITATIONS = previous;
+    }
+  });
+
   it("accepts an invitation once, rejects expired and revoked invitations, and handles concurrent acceptance", async () => {
     const email = `${RUN}-invite@example.test`;
     created.invitationEmails.push(email);

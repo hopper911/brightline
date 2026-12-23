@@ -10,6 +10,7 @@ import {
   revokeAccountantAction,
   updateGrantsAction,
 } from "@/lib/business-accounting/actions";
+import { accountantInvitationsEnabled } from "@/lib/business-accounting/accountant-access";
 import { isoDate } from "@/lib/business-accounting/money";
 
 export const dynamic = "force-dynamic";
@@ -65,7 +66,9 @@ export default async function AccountantAccessPage({ searchParams }: { searchPar
       ) : null}
 
       <Card title="Invite an accountant">
-        {options.entities.length + options.brands.length === 0 ? (
+        {!accountantInvitationsEnabled() ? (
+          <EmptyState title="Accountant invitations are disabled in restricted release mode" />
+        ) : options.entities.length + options.brands.length === 0 ? (
           <EmptyState title="Create a business entity or brand before inviting an accountant" />
         ) : (
           <form action={inviteAccountantAction} className="grid gap-3 sm:grid-cols-2">

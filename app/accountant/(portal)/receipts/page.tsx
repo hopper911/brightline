@@ -46,7 +46,7 @@ export default async function AccountantReceiptsPage() {
       {ctx.permissions.canUploadReceipts && ctx.kind === "owner" ? <ReceiptUploader /> : null}
       {ctx.kind === "accountant" && ctx.permissions.canUploadReceipts ? (
         <p className="rounded-xl border border-white/10 px-4 py-3 text-sm text-white/60">
-          Direct receipt uploads are disabled because malware scanning is unavailable. Upload files on Business documents, where they stay in quarantine until the owner releases them.
+          Direct receipt uploads are disabled because malware scanning is unavailable. Upload files on Business documents, where they stay in quarantine until a malware scan clears them.
         </p>
       ) : null}
 

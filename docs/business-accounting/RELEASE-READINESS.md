@@ -1,8 +1,8 @@
 # Release readiness — Studio OS Accounting & Compliance Center
 
-Date: December 22–23, 2026. Branch `feat/business-accounting-center`, release branch `release/studio-os-accounting-20261222`.
+Date: December 22–23, 2026. Branch `feat/business-accounting-center`, release branch `release/studio-os-accounting-20261222` (head `e800984` plus this documentation update), draft PR #8.
 
-**Decision: NO-GO for production migration and deployment.** Mandatory storage, scanning, and recovery blockers remain. Nothing was migrated or deployed to production. No production credentials were changed.
+**Decision: NO-GO, one item open.** Every mandatory gate for restricted release mode passed on the protected preview except the local run of `scripts/verify-accounting-r2-dev.ts`, which needs a development-bucket credential on this machine (section 8). Once it passes, the release is ready for the owner's final authorization. Nothing was migrated to production and the accounting release was not deployed to production. Production database credentials were rotated on December 23 (section 11).
 
 ## 1. Summary
 
@@ -10,20 +10,22 @@ Date: December 22–23, 2026. Branch `feat/business-accounting-center`, release 
 | --- | --- |
 | Application code | Complete for owner workflows; accountant uploads deliberately disabled |
 | Private storage code | Dedicated accounting bucket per environment, no fallback to the photography bucket |
-| Live private R2 | NOT VERIFIED. No bucket-scoped accounting credentials exist yet |
+| Live private R2 | VERIFIED on the protected preview against `brightline-accounting-private-dev` (store and read back). Local script run pending a dev credential |
 | Malware scanning | VERIFIED locally with ClamAV (EICAR rejected). UNAVAILABLE on Vercel serverless |
 | Database migration | VERIFIED on isolated Neon branch; additive; existing data preserved |
-| Least-privilege runtime role | VERIFIED on isolated Neon branch and locally; not applied to production |
+| Least-privilege runtime role | LIVE in production since December 23 (`brightline_app`); verified on preview and rehearsal |
 | Development gates | All passed (see section 5) |
-| Preview deployment | NOT PERFORMED. No isolated preview database or accounting storage exists |
-| Production recovery branch | BLOCKED. Neon project is at its 10-branch limit |
+| Preview deployment | VERIFIED. Protected preview on the rehearsal database and dev bucket, 32 checks plus quarantine checks passed (section 12) |
+| Accountant invitations | Disabled in restricted mode by `BUSINESS_ACCOUNTING_ACCOUNTANT_INVITATIONS` (unset) |
+| Database credentials | Rotated December 23 after exposure of the shared owner password (section 11) |
+| Production recovery branch | One Neon slot free (9/10). Create the branch immediately before migrating |
 
 ## 2. Release modes
 
 | Mode | Meaning | Available now |
 | --- | --- | --- |
 | Fully functional | Owner and accountant document workflows with live private storage and malware scanning | No |
-| Restricted | Accounting center deployed; every upload stays quarantined and inaccessible because no scanner runs on Vercel; accountant uploads disabled; accountant invitations not created | Only after storage credentials, recovery branch, and owner approval |
+| Restricted | Accounting center deployed; every upload stays quarantined and inaccessible because no scanner runs on Vercel; accountant uploads disabled; accountant invitations refused in code | Approved by the owner; awaiting final authorization |
 | Disabled | Code shipped, migration applied, owner does not use document features | Same prerequisites as restricted |
 
 In restricted mode the document vault accepts files but none can be previewed, downloaded, or exported, because no scan can clear them. There is no manual release. Registrations, finances, compliance calendar, tax-year workspaces, and accountant packages without documents still work.
@@ -51,7 +53,13 @@ Verified:
 | Unsigned S3 request to either private bucket | 400 |
 | `r2.dev` request for an accounting key | 404 |
 
-Not verified: live upload, signed download, expiry, and cleanup on `brightline-accounting-private-dev`. The available Cloudflare token lacks R2 permission and the local R2 keys return 401. `scripts/verify-accounting-r2-dev.ts` performs this verification with synthetic PDF, CSV, and PNG files once credentials exist. It refuses production. The public-access setting of both buckets was stated by the owner and was not independently confirmed through the Cloudflare API.
+Verified on the protected preview (December 23): an owner upload was stored in `brightline-accounting-private-dev` and read back by "Scan again". The code refuses any bucket other than the dev bucket outside production, so a successful store proves the preview used the dev bucket; the bucket variable itself is a write-only Vercel secret.
+
+Not yet verified: signed download, signed URL expiry, and cleanup, which `scripts/verify-accounting-r2-dev.ts` checks with synthetic PDF, CSV, and PNG files. It needs a dev-bucket credential locally; the Vercel copies are write-only and Cloudflare token creation was not available to the release agent. In restricted mode no file can be downloaded, so signed URLs are not reachable in production until scanning exists. The public-access setting of both buckets was stated by the owner and was not independently confirmed through the Cloudflare API.
+
+Production has no `ACCOUNTING_R2_ENDPOINT`; the code falls back to the existing `R2_ENDPOINT`, which is the same Cloudflare account endpoint.
+
+One synthetic 45-byte PDF from the preview check remains in the dev bucket under `accounting/business-documents/`; its database record was deleted.
 
 ### Document security (section 04)
 
@@ -74,13 +82,15 @@ Residual risk: Vercel serverless functions cannot run ClamAV. Production therefo
 
 ### Authentication and authorization
 
+Accountant invitations are refused unless `BUSINESS_ACCOUNTING_ACCOUNTANT_INVITATIONS="1"`: both creating and accepting an invitation throw a 403 business error, and the owner page shows "Accountant invitations are disabled in restricted release mode" instead of the form (integration test "refuses to create or accept invitations in restricted release mode"; verified on the preview). The variable is not set in Preview or Production.
+
 Unchanged from the hardening pass and re-verified: invitation single use and expiry, TOTP with replay rejection, session fixation, 8-hour sessions, revocation, login rate limit (429 after 8 attempts), entity and brand scope, owner-only endpoints, anonymous and client-session denial. CSRF, MIME allowlists, and `lib/truth` locks are unchanged.
 
 ## 4. Database hardening (section 06)
 
 ### Findings
 
-- Production connects as `neondb_owner`: not superuser, but `BYPASSRLS`, `CREATEROLE`, `CREATEDB`. Row-level security does not restrict it.
+- Until December 23, production connected as `neondb_owner`: not superuser, but `BYPASSRLS`, `CREATEROLE`, `CREATEDB`. It now connects as `brightline_app` (section 11).
 - Data API roles `anonymous`, `authenticated`, `authenticator` exist and hold no table privileges in `public`.
 - Pre-existing migration drift: production has `20260828210000_drop_lead_studio_lead_bridge` applied, but that migration was reverted in the repository (`1a75ef7`, reverted in `4502403`). Production lacks `Lead.studioLeadId` while `prisma/schema.prisma` still declares it, so the legacy `/api/admin/leads` routes are expected to fail in production today. This predates the accounting release and does not block `prisma migrate deploy`, which only applies pending local migrations. Reconcile it in a separate change.
 
@@ -117,7 +127,7 @@ Locally, as `brightline_app_local` (NOBYPASSRLS):
 
 | Check | Result |
 | --- | --- |
-| Accounting integration and hardening suites | 48 passed |
+| Accounting integration and hardening suites | 48 passed (49 with the invitation-gate test added December 23) |
 | Playwright owner, accountant, anonymous, and client workflows | 26 passed |
 | Role with table grants but no policy | Reads 0 rows; insert violates RLS policy |
 
@@ -133,12 +143,12 @@ The rehearsal branch now contains the accounting tables and roles `brightline_ru
 | `npx prisma validate` | Passed |
 | Full Vitest | See `TEST-RESULTS.md` |
 | `npm run build` | Passed, 53 static pages |
-| Accounting integration tests | 48 passed, as owner role and as runtime role |
+| Accounting integration tests | 49 passed plus 6 storage unit tests (December 23, with ClamAV running) |
 | Playwright accounting workflows | 26 passed in installed Chrome, as runtime role |
 | Public pages `/`, `/work`, `/galleries`, `/services`, `/about`, `/contact`, `/client`, `/admin/login`, `/accountant/login` | 200; top navigation brand text unchanged |
 | Anonymous `/admin/accounting`, `/accountant` | 307 to login |
 | ClamAV EICAR and clean file | Rejected and cleared |
-| Live private R2 dev storage | NOT VERIFIED |
+| Live private R2 dev storage | Verified through the preview; local script pending |
 | Export integrity | Verified by tests (totals, CSV formula protection, quarantined exclusion) |
 | Migration rehearsal | Passed on isolated Neon branch |
 
@@ -146,7 +156,7 @@ The rehearsal branch now contains the accounting tables and roles `brightline_ru
 
 | Branch | Relation to production | Recommendation |
 | --- | --- | --- |
-| Production deployment `dpl_4wXDvjUmxnibw35NAYenSKf3zqSs` | CLI deploy of `feat/editorial-os-brightline-links` at `06e9c0e` | Source of truth for what is live |
+| Production deployment `dpl_8iVqn84hai4MivzeYeP4XiYLpJxG` | Redeploy of `06e9c0e` (`feat/editorial-os-brightline-links`) with the runtime role | Source of truth for what is live |
 | `feat/editorial-os-brightline-links` | Is production | Integration base |
 | `feat/business-accounting-center` | Contains `06e9c0e`; ahead only | Feature source |
 | `studio-os-cms-production-20260425` | 98 commits behind production, 6 commits not in production | Review its 6 fixes separately before any merge |
@@ -161,48 +171,45 @@ Vercel Git settings still name `main` as the production branch while production 
 | Resource | Identifier | Notes |
 | --- | --- | --- |
 | Vercel project | `brightline`, `prj_0enO0mw7g3Sec9vniRQ0POVajPQU` | Hobby plan |
-| Production deployment | `dpl_4wXDvjUmxnibw35NAYenSKf3zqSs` | CLI, `06e9c0e` |
-| Neon project | `sparkling-shadow-45459849` | Free plan, 10/10 branches, 6-hour history |
-| Neon production branch | `br-broad-night-ahm7260a`, endpoint `ep-icy-field-ahhobt3q` | Role `neondb_owner` |
-| Neon rehearsal branch | `br-dark-tooth-ahpa8qd6`, endpoint `ep-odd-term-ahbsrcyg` | Accounting migration and runtime role applied |
+| Production deployment | `dpl_8iVqn84hai4MivzeYeP4XiYLpJxG` | Redeploy of `06e9c0e`, December 23 |
+| Vercel preview project | `brightline-portal`, `prj_e2HzfijbFglR6D4y9ZzoNaMGj7ax` | Protected previews; release preview `dpl_9zRfwMvAvycn4tdi3XY2AZPn7BTw` |
+| Neon project | `sparkling-shadow-45459849` | Free plan, 9/10 branches (one slot reserved for the recovery branch), 6-hour history |
+| Neon production branch | `br-broad-night-ahm7260a`, endpoint `ep-icy-field-ahhobt3q` | Application role `brightline_app`; owner `neondb_owner` for migrations |
+| Neon rehearsal branch | `br-dark-tooth-ahpa8qd6`, endpoint `ep-odd-term-ahbsrcyg` | Accounting migration and runtime role applied; used by the release preview |
 | R2 photography bucket | `brightline-main` | Public `r2.dev`; never used for accounting |
-| R2 accounting buckets | `brightline-accounting-private-prod`, `brightline-accounting-private-dev` | Created by owner; scoped credentials pending |
-| `ACCOUNTANT_SESSION_SECRET` | Vercel Production | Present (owner-provided; not changed) |
-| `ACCOUNTING_R2_BUCKET`, `ACCOUNTING_R2_ACCESS_KEY_ID`, `ACCOUNTING_R2_SECRET_ACCESS_KEY`, optional `ACCOUNTING_R2_ENDPOINT` | Vercel Production and Preview | Missing; production env validation lists them as required |
+| R2 accounting buckets | `brightline-accounting-private-prod`, `brightline-accounting-private-dev` | Tokens `brightline-accounting-prod` and `brightline-accounting-dev`, each limited to its bucket |
+| `ACCOUNTANT_SESSION_SECRET` | `brightline` Production; `brightline-portal` release-branch Preview | Present (owner-provided) |
+| `ACCOUNTING_R2_BUCKET`, `ACCOUNTING_R2_ACCESS_KEY_ID`, `ACCOUNTING_R2_SECRET_ACCESS_KEY` | `brightline` Production, `brightline-portal` Preview | Present as write-only secrets; `ACCOUNTING_R2_ENDPOINT` set for the release preview only |
+| `BUSINESS_ACCOUNTING_ACCOUNTANT_INVITATIONS` | Not set anywhere deployed | Restricted mode |
 | `CLAMDSCAN_PATH`, `CLAMD_CONFIG`, `CLAMSCAN_PATH`, `CLAMAV_DATABASE_DIR` | Local only | Not applicable on Vercel |
 
-## 8. Blockers
+## 8. Gates and remaining item
 
-Mandatory before any production migration or deployment:
+Resolved since December 22: scoped R2 credentials (owner), Neon slot freed (owner deleted `preview/visual-prototype`), restricted mode approved (owner), runtime role in production, protected preview verified, invitation gate, credential rotation.
 
-1. **Scoped accounting R2 credentials.** Create two Cloudflare R2 API tokens with Object Read & Write limited to one bucket each. Set the `ACCOUNTING_R2_*` variables in Vercel Production (prod bucket) and Preview (dev bucket), and locally for the dev bucket. Then run `npx tsx scripts/verify-accounting-r2-dev.ts`.
-2. **Recovery branch.** Free a Neon branch slot (owner chooses which archived preview branch to delete) or upgrade, then create a recovery branch from production immediately before migrating.
-3. **Scanning decision.** Approve restricted mode (uploads inaccessible in production) or approve an external scanning service to integrate.
-4. **Owner approval** for the production migration and deployment.
+Open, mandatory:
 
-Strongly recommended before release:
+1. **Local dev R2 verification.** Put a dev-bucket credential in a gitignored file (for example `.env.accounting-r2.local` with `ACCOUNTING_R2_BUCKET=brightline-accounting-private-dev`, `ACCOUNTING_R2_ACCESS_KEY_ID`, `ACCOUNTING_R2_SECRET_ACCESS_KEY`, `ACCOUNTING_R2_ENDPOINT`), then run `npx tsx --env-file=.env.accounting-r2.local scripts/verify-accounting-r2-dev.ts`.
+2. **Owner authorization** for the production migration and deployment.
 
-5. Switch production `DATABASE_URL` to a runtime role created with `scripts/db/runtime-role.sql`, after a preview verifies it. Keep `DIRECT_URL` on the owner role.
-6. Protected preview deployment using the rehearsal (or a fresh) Neon branch and the dev accounting bucket.
-
-Tracked separately: `Lead.studioLeadId` drift, 92 ESLint warnings, `npm audit` findings, historical migration replay order.
+Tracked separately: `Lead.studioLeadId` drift, 92 ESLint warnings, `npm audit` findings, historical migration replay order, `DATABASE_URL` of the `mirotech-solutions` and `noros-campaign` Vercel projects (write-only; could not be checked against the rotated credential).
 
 ## 9. Migration, deployment, and rollback plan
 
-1. Resolve blockers 1–4.
+1. Close the items in section 8.
 2. Create Neon recovery branch `pre-accounting/<date>` from `br-broad-night-ahm7260a`; record its ID.
 3. Fingerprint production: migration count and checksum, row counts and checksums for invoices, clients, projects, payments, expenses.
 4. `npx prisma migrate deploy` with the owner `DIRECT_URL`; then `npx prisma migrate status`.
-5. `psql "$DIRECT_URL" -v ON_ERROR_STOP=1 -v app_user=brightline_app -f scripts/db/runtime-role.sql` (if adopting the runtime role); set its password in Neon; update Vercel `DATABASE_URL` only after preview verification.
+5. `psql "$DIRECT_URL" -v ON_ERROR_STOP=1 -v app_user=brightline_app -f scripts/db/runtime-role.sql` so `brightline_app` gets grants and `app_runtime` policies on the new accounting tables. Do not change its password or `DATABASE_URL`.
 6. Compare the fingerprint. Existing rows must be unchanged.
 7. Deploy once (Hobby budget): `vercel deploy --prod` from the release branch.
 8. Smoke test: public pages, owner login, `/admin/accounting`, anonymous 401/307, `/api/media/public` refusing `accounting/`, one synthetic upload showing quarantine (restricted mode), then delete it.
 
 Rollback:
 
-- Application: `vercel rollback` or promote `dpl_4wXDvjUmxnibw35NAYenSKf3zqSs`. The migration is additive, so the previous build runs against the migrated schema.
+- Application: promote `dpl_8iVqn84hai4MivzeYeP4XiYLpJxG`. The migration is additive, so the previous build runs against the migrated schema. Do not promote deployments built before December 23: they carry the rotated, now-rejected database password.
 - Database: only if the migration corrupted data, restore from the recovery branch. Reverting code does not reverse the migration.
-- Runtime role: revert `DATABASE_URL` to the previous value.
+- Runtime role: if `brightline_app` misbehaves, set Production `DATABASE_URL` to the owner pooled URL (new password) and redeploy.
 - Storage: accounting objects live only in the private buckets; deleting them is never part of rollback.
 
 ## 10. Navigation
@@ -212,3 +219,42 @@ Rollback:
 - Local development: `npm run dev`, then `http://localhost:3000/admin/accounting` (the e2e suite uses port 3317).
 
 These URLs serve the accounting center only after the production release.
+
+## 11. Database credential rotation (December 23)
+
+The rehearsal branch owner password appeared in an agent tool output. Every Neon branch shared that `neondb_owner` password, so the production credential was treated as compromised.
+
+| Step | Result |
+| --- | --- |
+| `brightline_app` created on production with `scripts/db/runtime-role.sql` | Reads all 98 application tables with counts identical to the owner; DDL denied |
+| `brightline` Production `DATABASE_URL` → `brightline_app` (pooled), redeploy of `06e9c0e` | `dpl_8iVqn84hai4MivzeYeP4XiYLpJxG`; public pages 200, 36 admin and Studio OS pages 200 |
+| `neondb_owner` reset on production through the Neon API | Old password rejected (`password authentication failed`) |
+| `neondb_owner` reset on all 8 other branches | Each has its own new password |
+| Updated with new credentials | `brightline` Production `DIRECT_URL`, `DATABASE_URL_UNPOOLED`, Development and branch-scoped Preview variables; `brightline-portal` Production and Preview; GitHub Actions secrets `DATABASE_URL`, `DIRECT_URL`; local env files |
+| `brightline-portal` Preview | Previously pointed at the live production database; now uses the rehearsal branch (`brightline_app` pooled, owner direct) |
+| Not checkable | `mirotech-solutions`, `noros-campaign` (write-only values). If either used the old password it now fails to connect and needs a new value |
+
+No passwords or connection strings were printed or committed.
+
+## 12. Protected preview verification (December 23)
+
+Release preview `brightline-portal-hihjl75kt-hopper911s-projects.vercel.app` (`dpl_9zRfwMvAvycn4tdi3XY2AZPn7BTw`, commit `e800984`), rehearsal database, dev bucket, no scanner, invitations unset. Tested with installed Chrome and HTTP requests using the automation bypass.
+
+| Check | Result |
+| --- | --- |
+| Request without bypass | 302 to Vercel login |
+| Public `/`, `/work`, `/galleries`, `/services`, `/about`, `/contact` | 200 |
+| `/api/media/public` with an `accounting/` key | 400 |
+| Owner login, `/admin/accounting` and 15 sub-pages | 200, no error text |
+| Database sessions from the preview | `brightline_app` only (NOBYPASSRLS, no superuser, no CREATEROLE) |
+| Owner upload of a synthetic PDF | Stored under `accounting/business-documents/`, `QUARANTINED`, "Malware scanning is unavailable" |
+| Owner download of the quarantined file | 409 |
+| "Scan again" | Read the file back from R2; still quarantined. No manual release control on the page |
+| Accountant invitation form | Replaced by the restricted-mode notice |
+| Accountant login (temporary synthetic account) | 200; wrong password 401; accountant API without session 401 |
+| Accountant receipt upload URL | 403 |
+| Accountant documents page | Upload disabled notice, no file input |
+
+The synthetic accountant and document records were deleted from the rehearsal branch afterwards.
+
+Production checks after the preview run: public pages 200, admin crawl 0 problems, 75 migrations, no accounting tables, sessions only as `brightline_app`.

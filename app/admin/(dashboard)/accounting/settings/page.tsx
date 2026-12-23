@@ -38,9 +38,9 @@ export default async function AccountingSettingsPage({ searchParams }: { searchP
         <p className="text-sm text-white/70">
           {usesLocalStorage()
             ? "Development storage: private local directory .business-accounting-storage, outside the public folder."
-            : "Cloudflare R2 private objects under accounting/business-documents/ and accounting/exports/."}
+            : "Private accounting bucket objects under accounting/business-documents/, accounting/receipts/, accounting/documents/, and accounting/exports/. The public photography bucket is not used."}
         </p>
-        <p className="mt-2 text-xs text-white/45">Malware scanning is not configured. Uploads are checked for file type, signature, size, and file name before they become available.</p>
+        <p className="mt-2 text-xs text-white/45">Uploads stay quarantined until ClamAV clears them. A failed or unavailable scan leaves the file inaccessible. Manual release is not a malware scan.</p>
       </Card>
       <Card title="Related areas">
         <ul className="space-y-1 text-sm">

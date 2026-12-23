@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { assertPermission, auditAccountantAction, getAccountantPortalContextFromRequest } from "@/lib/accountant/auth";
 import { isAccountingPrivateKey } from "@/lib/accountant/r2-keys";
 import { prisma } from "@/lib/prisma";
-import { signGet } from "@/lib/storage-r2";
+import { getPrivateObject, signedPrivateDownload, usesLocalStorage } from "@/lib/business-accounting/storage";
 import { loadAccountantScope, scopeAllowsRecord } from "@/lib/business-accounting/access";
 import { documentVisibleToScope } from "@/lib/business-accounting/documents";
 
@@ -62,12 +62,12 @@ async function keyBelongsToAuthorizedRecord(
   if (expense) return scopeAllowsRecord(scope, expense);
   if (invoice) return scopeAllowsRecord(scope, invoice);
   if (businessDocument) {
-    if (ctx.kind === "owner") return businessDocument.storageStatus !== "REJECTED";
+    if (ctx.kind === "owner") return businessDocument.storageStatus === "AVAILABLE" || businessDocument.storageStatus === "ARCHIVED";
     return businessDocument.storageStatus === "AVAILABLE" && documentVisibleToScope(scope, businessDocument);
   }
   if (version) {
     // Previous versions are available to the owner only.
-    return ctx.kind === "owner" && version.document.storageStatus !== "REJECTED";
+    return ctx.kind === "owner" && (version.document.storageStatus === "AVAILABLE" || version.document.storageStatus === "ARCHIVED");
   }
   return false;
 }
@@ -107,8 +107,21 @@ export async function GET(req: Request) {
   });
 
   try {
-    const { url: signed } = await signGet({ key, expiresIn: 120 });
-    return NextResponse.redirect(signed);
+    if (!usesLocalStorage()) {
+      const signed = await signedPrivateDownload(key, 120);
+      if (!signed) return NextResponse.json({ ok: false, error: "Storage not configured." }, { status: 500 });
+      const res = NextResponse.redirect(signed);
+      res.headers.set("Cache-Control", "no-store");
+      return res;
+    }
+    const bytes = await getPrivateObject(key);
+    return new NextResponse(new Uint8Array(bytes), {
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
   } catch {
     return NextResponse.json({ ok: false, error: "Storage not configured." }, { status: 500 });
   }

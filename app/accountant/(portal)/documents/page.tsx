@@ -4,9 +4,6 @@ import { getAccountantPortalContext } from "@/lib/accountant/auth";
 import { prisma } from "@/lib/prisma";
 import { documentScopeWhere } from "@/lib/business-accounting/documents";
 import { DOCUMENT_CATEGORY_LABELS, labelize } from "@/lib/business-accounting/constants";
-import { uploadDocumentAction } from "@/lib/business-accounting/actions";
-import { buttonClass, inputClass } from "@/components/business-accounting/ui";
-
 export const dynamic = "force-dynamic";
 
 export default async function AccountantDocumentsPage() {
@@ -49,20 +46,8 @@ export default async function AccountantDocumentsPage() {
       <section className="space-y-3">
         <h2 className="font-display text-xl text-white">Business documents</h2>
         <p className="text-sm text-white/55">Documents shared within your granted businesses. Restricted personal tax documents appear only when the owner shares them.</p>
-        {ctx.kind === "accountant" && ctx.permissions.canUploadReceipts ? (
-          <form action={uploadDocumentAction} className="grid gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4 sm:grid-cols-4">
-            <input type="hidden" name="returnTo" value="/accountant/documents" />
-            <input name="title" placeholder="Title" className={inputClass} />
-            <select name="category" required className={inputClass} defaultValue="ACCOUNTING">
-              {Object.entries(DOCUMENT_CATEGORY_LABELS)
-                .filter(([key]) => key !== "PERSONAL_TAX")
-                .map(([key, label]) => (
-                  <option key={key} value={key} className="bg-neutral-900">{label}</option>
-                ))}
-            </select>
-            <input name="file" type="file" required className={inputClass} />
-            <button className={buttonClass} type="submit">Upload document</button>
-          </form>
+        {ctx.kind === "accountant" ? (
+          <p className="text-sm text-white/55">Accountant uploads stay disabled unless malware scanning is available. Uploaded files remain inaccessible until a scan clears them.</p>
         ) : null}
         {businessDocs.length === 0 ? (
           <p className="rounded-xl border border-dashed border-white/15 px-5 py-6 text-center text-sm text-white/50">No business documents are available in your access.</p>

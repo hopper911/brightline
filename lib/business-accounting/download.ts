@@ -27,8 +27,14 @@ export async function serveBusinessDocument(req: Request, id: string, audience: 
   if (!documentVisibleToScope(scope, doc)) {
     return NextResponse.json({ ok: false, error: "Not found." }, { status: 404 });
   }
-  if (ctx.kind === "owner" && doc.storageStatus === "REJECTED") {
+  if (doc.storageStatus === "REJECTED") {
     return NextResponse.json({ ok: false, error: "This file failed validation and is not available." }, { status: 409 });
+  }
+  if (doc.storageStatus === "QUARANTINED") {
+    return NextResponse.json(
+      { ok: false, error: "This file is held in quarantine and cannot be previewed or downloaded until a malware scan clears it." },
+      { status: 409 }
+    );
   }
   if (ctx.kind === "accountant" && doc.storageStatus !== "AVAILABLE") {
     return NextResponse.json({ ok: false, error: "Not found." }, { status: 404 });

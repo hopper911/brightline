@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { assertPermission, auditAccountantAction, getAccountantPortalContextFromRequest } from "@/lib/accountant/auth";
 import { buildReceiptUploadKey } from "@/lib/accountant/r2-keys";
-import { signPut } from "@/lib/storage-r2";
+import { signAccountingPut } from "@/lib/business-accounting/accounting-r2";
+import { usesLocalStorage } from "@/lib/business-accounting/storage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -51,7 +52,10 @@ export async function POST(req: Request) {
 
   const { key } = buildReceiptUploadKey(parsed.data.fileName);
   try {
-    const signed = await signPut({ key, contentType: ct, expiresIn: 900 });
+    if (usesLocalStorage()) {
+      return NextResponse.json({ ok: false, error: "Direct receipt upload requires private accounting storage." }, { status: 503 });
+    }
+    const url = await signAccountingPut(key, ct, 900);
     await auditAccountantAction({
       ctx,
       action: "accountant.receipt.upload_url",
@@ -60,10 +64,10 @@ export async function POST(req: Request) {
     });
     return NextResponse.json({
       ok: true,
-      url: signed.url,
+      url,
       key,
-      expiresIn: signed.expiresIn,
-      headers: signed.headers,
+      expiresIn: 900,
+      headers: {},
     });
   } catch {
     return NextResponse.json({ ok: false, error: "Storage not configured." }, { status: 500 });

@@ -105,6 +105,82 @@ Row-level security limits roles that have table access without an applicable pol
 
 Before production, confirm which database role applies the migration and which role the application uses. If they differ, the application role needs an equivalent policy, or it will read no rows from the new tables. Application authorization for owner, accountant, client, and anonymous requests is checked separately in the application tests and browser workflows.
 
+## Rehearsal on a local copy of production
+
+On December 22, 2026, the production database was copied with a read-only `pg_dump` into a temporary local PostgreSQL 17 database named `brightline_business_accounting_prod_rehearsal`. Production was not modified.
+
+Production source: Neon project `sparkling-shadow-45459849` (`brightline`), branch `br-broad-night-ahm7260a` (`production`), endpoint `ep-icy-field-ahhobt3q`, database `neondb`.
+
+| Check | Before migration | After migration |
+| --- | --- | --- |
+| Applied migrations | 75, latest `20261216280000_studio_os_day11_reliability` | 76, latest `20261221190000_business_accounting_center` |
+| Public tables | 99 | 126 |
+| `StudioInvoice` | 12 | 12, checksum unchanged |
+| `StudioClient` | 3 | 3, checksum unchanged |
+| `StudioProject` | 1 | 1 |
+| `StudioPayment`, `StudioExpense`, `AccountantAccess` | 0 | 0 |
+| Checksum of earlier migration history | `3542cc495d6be1bb4d9449374cd64dbb` | `3542cc495d6be1bb4d9449374cd64dbb` |
+| Invoices assigned to a legal entity | | 0 |
+| New accounting records | | 0 entities, 0 transactions, 0 brands |
+
+- `prisma migrate deploy` applied only `20261221190000_business_accounting_center`.
+- A second `prisma migrate deploy` reported no pending migrations.
+- Two `prisma migrate status` checks reported “Database schema is up to date!”.
+- 17 accounting tables were present, with 22 foreign keys on the checked accounting tables.
+- The migration contains no `DROP TABLE`, `DROP COLUMN`, `TRUNCATE`, or `DELETE FROM` statements.
+- `prisma migrate diff` against `prisma/schema.prisma` reported differences in existing tables unrelated to accounting, including `MediaAsset` columns, `Lead.studioLeadId`, `StudioActivityLog` foreign keys, and index names on delivery package items. These differences exist between the production database and the current schema independently of the accounting migration. `prisma migrate deploy` applies migration files and does not apply these differences.
+- A temporary non-superuser role without `BYPASSRLS` and with table grants read 0 rows from `LegalEntity` and `BusinessDocument`, and read 12 rows from `StudioInvoice`. The policy `app_all` on the new tables applies to the role that ran the migration.
+
+The temporary copy was deleted after the rehearsal.
+
+The production application connects as `neondb_owner`, which has `BYPASSRLS`, so it can read the new tables. Row-level security does not restrict that role.
+
+## Temporary development resources
+
+The local databases `brightline_business_accounting_bootstrap` and `brightline_business_accounting_upgrade`, and the local roles `ba_rls_extra` and `ba_rls_app`, remain on the local PostgreSQL server. Both roles are `NOLOGIN`, non-superuser, and without `BYPASSRLS`. They were kept as rehearsal evidence and are not used by any running environment.
+
+## Rehearsal on an isolated Neon branch (December 23, 2026)
+
+A new branch could not be created: the Neon project is at its 10-branch limit. The existing rehearsal branch `br-dark-tooth-ahpa8qd6` (`rehearse/studio-os-migrate`, a December 17 copy of production, endpoint `ep-odd-term-ahbsrcyg`) was used. Production was only read.
+
+| Check | Before | After |
+| --- | --- | --- |
+| Finished migrations | 75 | 76 |
+| Public tables | 99 | 126 |
+| `StudioInvoice` | 12 | 12, none assigned to an entity |
+| `StudioClient` | 3 | 3, row checksum identical to current production |
+| `StudioProject`, `StudioPayment`, `StudioExpense` | 2, 1, 0 | unchanged |
+
+- `prisma migrate deploy` applied only `20261221190000_business_accounting_center`. A second run found nothing pending, and `migrate status` reported the schema up to date.
+- `prisma migrate status` lists `20260828210000_drop_lead_studio_lead_bridge` as applied in the database but missing locally. Production has the same entry. The migration was added in `1a75ef7` and reverted in `4502403`; production lacks `Lead.studioLeadId`, which the schema still declares. This drift predates the release and does not stop `migrate deploy`.
+- Accounting tables have row-level security enabled and forced.
+
+## Least-privilege runtime role
+
+`scripts/db/runtime-role.sql` separates runtime from migration privileges. Run it as the owner after each migration:
+
+```sh
+psql "$DIRECT_URL" -v ON_ERROR_STOP=1 -v app_user=brightline_app -f scripts/db/runtime-role.sql
+```
+
+Then set the login password in Neon and point the pooled runtime `DATABASE_URL` at that user. `DIRECT_URL` stays on the owner role for `prisma migrate deploy`.
+
+Verification on `br-dark-tooth-ahpa8qd6`:
+
+| Check | Result |
+| --- | --- |
+| Script run twice | Succeeded both times; 41 `app_runtime` policies |
+| Script with the owner as `app_user` | Refused |
+| `brightline_app` attributes | Login, no superuser, no `BYPASSRLS`, no `CREATEDB`, no `CREATEROLE` |
+| Prisma through the pooler | Read Studio OS and accounting tables; created and updated a synthetic entity inside a rolled-back transaction |
+| `CREATE TABLE`, `ALTER TABLE` | Denied |
+| `_prisma_migrations` | Denied |
+| `anonymous`, `authenticated` | No access to accounting tables |
+
+Local verification as `brightline_app_local`: 48 accounting integration tests and 26 Playwright workflows passed; a role with table grants but no policy read 0 rows and could not insert.
+
+The rehearsal branch keeps the accounting tables and the roles `brightline_runtime` and `brightline_app`. The `brightline_app` password exists only in a temporary local file that was deleted after testing; reset it in Neon before reuse.
+
 ## Production
 
-The migration has not been applied to production. See `PRODUCTION-RELEASE-PLAN.md`.
+The migration has not been applied to production. See `RELEASE-READINESS.md` section 9.

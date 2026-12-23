@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 const QuerySchema = z.object({
   from: z.string().optional(),
   to: z.string().optional(),
-  source: z.enum(["payment", "expense", "adjustment"]).optional(),
+  source: z.enum(["payment", "expense", "adjustment", "transaction"]).optional(),
 });
 
 export async function GET(req: Request) {

@@ -42,14 +42,21 @@ export function totpCode(secret: string, timeMs = Date.now(), stepOffset = 0): s
 }
 
 export function verifyTotp(secret: string, code: string, timeMs = Date.now()): boolean {
+  return matchingTotpStep(secret, code, timeMs) !== null;
+}
+
+/** Returns the time step matched by a valid code, so accepted codes can be rejected on reuse. */
+export function matchingTotpStep(secret: string, code: string, timeMs = Date.now()): number | null {
   const normalized = code.replace(/\s/g, "");
-  if (!/^\d{6}$/.test(normalized)) return false;
+  if (!/^\d{6}$/.test(normalized)) return null;
   for (const offset of [-1, 0, 1]) {
     const expected = Buffer.from(totpCode(secret, timeMs, offset));
     const given = Buffer.from(normalized);
-    if (expected.length === given.length && timingSafeEqual(expected, given)) return true;
+    if (expected.length === given.length && timingSafeEqual(expected, given)) {
+      return Math.floor(timeMs / 1000 / STEP_SECONDS) + offset;
+    }
   }
-  return false;
+  return null;
 }
 
 function encryptionKey(): Buffer | null {

@@ -23,13 +23,14 @@
 ## Files
 
 - Uploads check file extension, declared type, size limit of 15 MB, filename, and file signature.
-- Validated uploads stay `QUARANTINED` until the owner releases them. Accountants cannot download quarantined documents, and export packages exclude them.
+- Validated uploads are scanned with ClamAV. Clean files become `AVAILABLE`, infected files `REJECTED`. Failed or unavailable scans leave the file `QUARANTINED`. Nobody can preview or download a quarantined file, and export packages exclude it.
 - Files that fail validation are stored under a quarantine path with status `REJECTED` and cannot be downloaded by accountants, released, or restored to available status.
 - Direct accountant receipt uploads through `/api/accountant/receipts/upload-url` and `/api/accountant/receipts/finalize` are disabled for accountant sessions because those records have no quarantine state.
 - File names are sanitized, and path traversal in storage keys is rejected.
 - `/api/accountant/download` signs a URL only when the key belongs to a receipt, document, expense, invoice, or business document that the caller may access. Keys that match no record are refused.
 - Receipt finalization reads the stored object and checks its signature and size against the declared upload. A key that is already recorded is refused.
-- Malware scanning is not available. Owner release from quarantine is the control before a document becomes available to accountants or exports.
+- There is no manual release. **Scan again** re-runs the scanner. Vercel serverless cannot run ClamAV, so production uploads stay quarantined until an approved scanning service exists.
+- Accounting files are stored only in `brightline-accounting-private-prod` (production) or `brightline-accounting-private-dev` (all other environments) with bucket-scoped credentials. The public photography bucket is refused.
 
 ## Exports
 

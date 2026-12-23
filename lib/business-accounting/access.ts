@@ -87,7 +87,8 @@ export function scopeAllowsRecord(scope: AccountantScope, record: ScopedRecord):
  */
 export function scopeWhere(
   scope: AccountantScope,
-  brandField: "businessBrandId" | "brandId" = "brandId"
+  brandField: "businessBrandId" | "brandId" = "brandId",
+  options: { entityRequired?: boolean } = {}
 ): Record<string, unknown> {
   if (scope.unrestricted) return {};
   const alternatives: Record<string, unknown>[] = [];
@@ -105,13 +106,18 @@ export function scopeWhere(
     const brandClause: Record<string, unknown> = { [brandField]: { in: scope.brandIds } };
     if (scope.entityIds.length > 0) {
       alternatives.push({
-        AND: [brandClause, { OR: [{ legalEntityId: null }, { legalEntityId: { in: scope.entityIds } }] }],
+        AND: [
+          brandClause,
+          options.entityRequired
+            ? { legalEntityId: { in: scope.entityIds } }
+            : { OR: [{ legalEntityId: null }, { legalEntityId: { in: scope.entityIds } }] },
+        ],
       });
     } else {
       alternatives.push(brandClause);
     }
   }
-  if (scope.includeUnassigned) {
+  if (scope.includeUnassigned && !options.entityRequired) {
     alternatives.push({ legalEntityId: null, [brandField]: null });
   }
   if (alternatives.length === 0) return { id: { in: [] } };

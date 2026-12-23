@@ -2,10 +2,10 @@
 
 ## Open the center
 
-1. Sign in at `/admin/login`.
-2. Choose **Accounting & Compliance** in the admin sidebar, or open `/admin/accounting`.
+1. Sign in at `https://brightlinephotography.com/admin/login` after the production release.
+2. Choose **Accounting & Compliance** in the admin sidebar, or open `https://brightlinephotography.com/admin/accounting`.
 
-Local development uses the isolated database `brightline_business_accounting_dev`. Start it with `npm run dev` from the project directory.
+The Accounting & Compliance Center is not deployed to production yet. Local development uses the isolated database `brightline_business_accounting_dev`. Start it with `npm run dev` from the project directory and open `http://localhost:3000/admin/accounting`.
 
 ## Set up a business
 
@@ -13,19 +13,19 @@ Local development uses the isolated database `brightline_business_accounting_dev
 2. Add a brand with **Add brand**, then choose the business in that brand's **Assign** control.
 3. Open **Registrations** and add a registration record.
 
-## Upload and release documents
+## Upload documents
 
 1. Open **Documents**, choose the file, title, category, and related business or registration, and choose **Upload**.
-2. The file is held in quarantine because malware scanning is unavailable.
-3. Open the file from its title to inspect it.
-4. Choose **Release from quarantine** when the file is acceptable. Accountants can download it and exports can include it only after release.
-5. Files that fail validation are marked Rejected and cannot be released.
+2. Every file is validated and scanned for malware before it becomes available. A clean file is Available. An infected file or a file that fails validation is Rejected.
+3. If the scanner fails or is unavailable, the file stays Quarantined and cannot be previewed, downloaded, or exported. Choose **Scan again** to retry. There is no manual release.
+4. In production, Vercel cannot run the scanner, so uploads stay quarantined until a scanning service is approved. This is the restricted mode described in `RELEASE-READINESS.md`.
+5. Files are stored only in the private accounting bucket, never in the public photography bucket.
 
 Personal tax documents stay hidden from accountants until you choose **Share with accountant**.
 
 ## Record registration status
 
-Open the registration for editing. To mark it Active or verified, attach released supporting evidence and check **Owner confirmation**.
+Open the registration for editing. To mark it Active or verified, attach supporting evidence that passed the malware scan and check **Owner confirmation**. Enter only registration numbers, EINs, and statuses taken from official documents; leave fields empty when the business is not formed yet.
 
 ## Record finances
 
@@ -34,7 +34,7 @@ Open the registration for editing. To mark it Active or verified, attach release
 - **Transactions**: record transactions or import a CSV file. Map columns, preview rows, and confirm the import. Historical activity keeps its original ownership and stays unassigned to a legal entity unless you explicitly assign it.
 - **Expenses**: manage categories. Review and categorize transactions on **Transactions**.
 - **Assets**: record equipment purchases. Depreciation review remains for the accountant.
-- **Documents**: attach receipts to transactions and release them.
+- **Documents**: attach receipts to transactions. Only scanned, Available files can be opened.
 - **Tax years**: open a tax-year workspace for an entity and year.
 
 ## Share records with an accountant

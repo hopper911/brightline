@@ -1,59 +1,52 @@
 # Release checklist
 
-Production release requires owner approval. No production migration, deployment, merge, filing, or external accountant invitation was performed.
+Production release requires explicit owner approval. No production migration, deployment, or credential change was performed. Details: `RELEASE-READINESS.md`.
 
 ## Completed in development
 
-- [x] Feature branch `feat/business-accounting-center`, with local checkpoint commit `1344080`.
-- [x] Isolated local database `brightline_business_accounting_dev`.
-- [x] Production endpoints `ep-icy-field-ahhobt3q` and `ep-gentle-surf-axdeb8ho` blocked by the database guard.
-- [x] `package-lock.json` matches `package.json`, and `npm ci` succeeds from a clean installation.
-- [x] `.vercelignore` includes accountant portal files required by the Accounting & Compliance Center.
-- [x] Deployment artifact built locally with the required accounting and accountant routes.
-- [x] TypeScript: 0 errors.
-- [x] ESLint: 0 errors.
-- [x] Full Vitest suite passed, including the R2 prefix tests.
-- [x] Development bootstrap and upgrade rehearsals matched the Prisma schema.
-- [x] Row-level security checked with non-superuser roles.
-- [x] Quarantine and owner release for uploaded business documents.
-- [x] Direct accountant receipt uploads restricted.
-- [x] Invitation, authenticator, session, and scope tests passed.
-- [x] Financial integrity tests passed.
-- [ ] Playwright owner and accountant workflows passed. Last run: 16 passed, 1 failed because of the accountant login rate limit, and 5 did not run.
+- [x] Production source identified: CLI deployment of `feat/editorial-os-brightline-links` at `06e9c0e`, an ancestor of the feature branch.
+- [x] Dedicated private accounting storage code; photography bucket fallback refused; unit tests pass.
+- [x] ClamAV quarantine scanning; EICAR rejected; unscanned files inaccessible; manual release removed.
+- [x] Accountant uploads disabled unless scanning is available.
+- [x] Clean `npm ci`, TypeScript 0 errors, ESLint 0 errors, Prisma validate, production build.
+- [x] Full Vitest suite (see `TEST-RESULTS.md`).
+- [x] Accounting integration suites: 48 passed as owner role and as least-privilege runtime role.
+- [x] Playwright: 26 passed in Chrome as least-privilege runtime role.
+- [x] Public pages and navigation unchanged; anonymous access redirected or refused.
+- [x] Accounting migration rehearsed on isolated Neon branch `br-dark-tooth-ahpa8qd6`; existing data preserved.
+- [x] Least-privilege runtime role script rehearsed on the Neon branch and locally.
 
 ## Required before production
 
+- [ ] Bucket-scoped `ACCOUNTING_R2_*` credentials in Vercel Production and Preview, and locally for the dev bucket.
+- [ ] `npx tsx scripts/verify-accounting-r2-dev.ts` passes against `brightline-accounting-private-dev`.
+- [ ] Free a Neon branch slot and create a recovery branch from production immediately before migrating.
+- [ ] Owner decision: restricted mode (no scanning in production) or an approved external scanning service.
+- [ ] Protected preview deployment against isolated database and dev accounting bucket.
 - [ ] Owner approval for production migration and deployment.
-- [ ] Production backup and restore check.
-- [ ] Confirm `ACCOUNTANT_SESSION_SECRET` and the other required environment variables are set in production.
-- [ ] Confirm the production application database role has access under row-level security.
-- [ ] Verify business document storage against a dedicated private development R2 bucket.
-- [ ] Decide whether malware scanning will be added. Until then, owner release from quarantine remains required, and direct accountant receipt uploads stay disabled.
-- [ ] Verify deployment artifacts include the accountant portal.
-- [ ] Decide whether to load demonstration brands in production.
-- [ ] Review and commit the hardening changes if the owner wants them committed.
+
+## Recommended
+
+- [ ] Adopt the runtime role for production `DATABASE_URL` after preview verification.
+- [ ] Reconcile `Lead.studioLeadId` drift in a separate change.
+- [ ] Align the Vercel Git production branch with the production lineage through a reviewed pull request.
 
 ## Feature classification
 
 | Feature | Classification |
 | --- | --- |
-| Business profiles and brands | VERIFIED WORKING |
-| Formation checklist and registrations | VERIFIED WORKING |
-| Accounting dashboard and summaries | VERIFIED WORKING |
-| Financial accounts, transactions, categories, assets | VERIFIED WORKING |
+| Business profiles, brands, formation, registrations | VERIFIED WORKING |
+| Dashboard, accounts, transactions, categories, assets | VERIFIED WORKING |
 | Historical CSV imports and duplicate detection | VERIFIED WORKING |
-| Private document vault and authorized downloads | VERIFIED WORKING with local storage; live R2 IMPLEMENTED BUT NOT VERIFIED |
-| Document quarantine and owner release | VERIFIED WORKING |
-| Tax year workspaces and compliance calendar | VERIFIED in integration tests and in the owner browser workflow |
-| Entity-scoped accountant access, invitations, revocation | VERIFIED WORKING |
-| Accountant authenticator login | VERIFIED WORKING in automated tests |
-| Accountant requests | VERIFIED WORKING |
-| Accountant export package and CSV formula protection | VERIFIED WORKING |
-| Malware scanning | UNAVAILABLE; quarantine and owner release are enforced |
-| Bank and payment processor integrations | DEFERRED |
-| External notifications | DEFERRED |
-| Automatic tax calculations, depreciation, and filings | DEFERRED |
+| Tax-year workspaces and compliance calendar | VERIFIED WORKING |
+| Accountant invitations, TOTP, scope, revocation, requests, packages | VERIFIED WORKING |
+| Malware scanning | VERIFIED locally; UNAVAILABLE on Vercel |
+| Document vault | RESTRICTED: local storage verified; live private R2 NOT VERIFIED; production uploads stay quarantined |
+| Accountant uploads | DISABLED |
+| Least-privilege database role | VERIFIED on rehearsal; NOT APPLIED to production |
+| Production migration and deployment | BLOCKED |
+| Bank and processor integrations, notifications, tax calculations, filings | DEFERRED |
 
 ## Recommendation
 
-**NO-GO for production release** until the owner approves the release and the production items above are resolved. The feature is usable for local review on the isolated development database.
+**NO-GO for production release.**

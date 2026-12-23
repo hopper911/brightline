@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { SignJWT } from "jose";
 import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 
@@ -23,6 +24,7 @@ const RUN = `bae2e-${randomUUID().slice(0, 8)}`;
 const ENTITY = `${RUN} Proposed Business`;
 const OTHER_ENTITY = `${RUN} Other Business`;
 const BRAND = `${RUN} Brand`;
+const RESTRICTED_BRAND = `${RUN} Restricted Brand`;
 const ACCOUNTANT_EMAIL = `${RUN}-accountant@example.test`;
 const ACCOUNTANT_PASSWORD = "synthetic-browser-password-123";
 const PDF = Buffer.from("%PDF-1.4\n% synthetic browser workflow document\n%%EOF\n");
@@ -37,7 +39,28 @@ const state: {
   invitationPath?: string;
   totpSecret?: string;
   packageHref?: string;
+  restrictedBrandDocumentId?: string;
+  personalTaxDocumentId?: string;
+  quarantinedDocumentId?: string;
+  taxWorkspaceId?: string;
+  requestId?: string;
 } = {};
+
+/** Reset only localhost login counters in the isolated development database. */
+async function resetLocalLoginCounters() {
+  await prisma.rateLimitBucket.deleteMany({
+    where: {
+      OR: [
+        { key: { startsWith: "accountant-login:127.0.0.1" } },
+        { key: { startsWith: "accountant-login:::1" } },
+        { key: { startsWith: "admin-login:127.0.0.1" } },
+        { key: { startsWith: "admin-login:::1" } },
+        { key: { startsWith: "admin-login-burst:127.0.0.1" } },
+        { key: { startsWith: "admin-login-burst:::1" } },
+      ],
+    },
+  });
+}
 
 function base32Decode(secret: string): Buffer {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -59,7 +82,7 @@ function totpCode(secret: string, timeMs = Date.now()): string {
 }
 
 async function ownerLogin(page: Page) {
-  await page.goto("/admin/login?next=%2Fadmin%2Faccounting");
+  await page.goto("/admin/login?next=%2Fadmin%2Faccounting", { waitUntil: "networkidle" });
   await page.locator("#code").fill(process.env.ADMIN_ACCESS_CODE ?? "");
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL(/\/admin\/accounting/);
@@ -91,6 +114,7 @@ test.describe("Business owner workflow", () => {
   test.beforeAll(async ({ browser }) => {
     const context = await browser.newContext({ storageState: undefined });
     const page = await context.newPage();
+    await resetLocalLoginCounters();
     await ownerLogin(page);
     await context.storageState({ path: OWNER_STATE });
     await context.close();
@@ -150,16 +174,20 @@ test.describe("Business owner workflow", () => {
     await selectByLabel(form, "legalEntityId", ENTITY);
     await selectByLabel(form, "registrationId", `${RUN} Certificate of formation`);
     await form.getByRole("button", { name: "Upload", exact: true }).click();
-    await expectFlash(page, /quarantine/i);
+    await expectFlash(page, /malware scan|quarantine/i);
 
     const doc = await prisma.businessDocument.findFirstOrThrow({ where: { title: `${RUN} formation evidence` } });
     state.documentId = doc.id;
-    expect(doc.storageStatus).toBe("QUARANTINED");
     expect(doc.registrationId).toBe(state.registrationId);
-
-    const row = page.locator("tr").filter({ hasText: `${RUN} formation evidence` });
-    await row.getByRole("button", { name: "Release from quarantine" }).click();
-    await expectFlash(page, /updated/i);
+    expect(["AVAILABLE", "QUARANTINED"]).toContain(doc.storageStatus);
+    if (doc.storageStatus === "QUARANTINED") {
+      const quarantinedDownload = await page.request.get(`/api/admin/accounting/documents/${doc.id}/download`);
+      expect(quarantinedDownload.status()).toBe(409);
+      const quarantinedPreview = await page.request.get(`/api/admin/accounting/documents/${doc.id}/download?preview=1`);
+      expect(quarantinedPreview.status()).toBe(409);
+      await page.locator("tr").filter({ hasText: `${RUN} formation evidence` }).getByRole("button", { name: "Scan again" }).click();
+      await expectFlash(page, /scan|quarantine/i);
+    }
     const released = await prisma.businessDocument.findUniqueOrThrow({ where: { id: doc.id } });
     expect(released.storageStatus).toBe("AVAILABLE");
 
@@ -173,13 +201,72 @@ test.describe("Business owner workflow", () => {
     await otherForm.locator('select[name="category"]').selectOption("ACCOUNTING");
     await selectByLabel(otherForm, "legalEntityId", OTHER_ENTITY);
     await otherForm.getByRole("button", { name: "Upload", exact: true }).click();
-    await expectFlash(page, /quarantine/i);
-    await page.locator("tr").filter({ hasText: `${RUN} other entity document` }).getByRole("button", { name: "Release from quarantine" }).click();
-    await expectFlash(page, /updated/i);
+    // The first upload's flash can still be visible, so wait for the record itself.
+    await expect
+      .poll(() => prisma.businessDocument.count({ where: { title: `${RUN} other entity document` } }), { timeout: 20_000 })
+      .toBe(1);
+    await expectFlash(page, /malware scan|quarantine/i);
+    const otherPending = await prisma.businessDocument.findFirstOrThrow({ where: { title: `${RUN} other entity document` } });
+    if (otherPending.storageStatus === "QUARANTINED") {
+      await page.locator("tr").filter({ hasText: `${RUN} other entity document` }).getByRole("button", { name: "Scan again" }).click();
+      await expectFlash(page, /scan|quarantine/i);
+    }
     const other = await prisma.businessDocument.findFirstOrThrow({ where: { title: `${RUN} other entity document` } });
     expect(other.storageStatus).toBe("AVAILABLE");
     expect(other.legalEntityId).toBe(state.otherEntityId);
     state.otherDocumentId = other.id;
+
+    const restrictedBrand = await prisma.businessBrand.create({ data: { name: RESTRICTED_BRAND, slug: `${RUN}-restricted-brand` } });
+    await prisma.businessBrandAssignment.create({ data: { brandId: restrictedBrand.id, legalEntityId: state.entityId!, effectiveFrom: new Date("2025-01-01T00:00:00Z") } });
+    const brandDoc = await prisma.businessDocument.findFirstOrThrow({ where: { id: doc.id } });
+    const restricted = await prisma.businessDocument.create({
+      data: {
+        title: `${RUN} restricted brand document`,
+        category: "ACCOUNTING",
+        fileName: `${RUN}-restricted-brand.pdf`,
+        storageKey: `accounting/business-documents/documents/${RUN}-restricted-brand.pdf`,
+        mimeType: "application/pdf",
+        sizeBytes: PDF.length,
+        sha256: brandDoc.sha256,
+        storageStatus: "AVAILABLE",
+        legalEntityId: state.entityId,
+        brandId: restrictedBrand.id,
+      },
+    });
+    state.restrictedBrandDocumentId = restricted.id;
+    const personal = await prisma.businessDocument.create({
+      data: {
+        title: `${RUN} personal tax document`,
+        category: "PERSONAL_TAX",
+        fileName: `${RUN}-personal-tax.pdf`,
+        storageKey: `accounting/business-documents/documents/${RUN}-personal-tax.pdf`,
+        mimeType: "application/pdf",
+        sizeBytes: PDF.length,
+        sha256: brandDoc.sha256,
+        storageStatus: "AVAILABLE",
+        legalEntityId: state.entityId,
+        restricted: true,
+        sharedWithAccountant: false,
+        taxYear: 2025,
+      },
+    });
+    state.personalTaxDocumentId = personal.id;
+    const held = await prisma.businessDocument.create({
+      data: {
+        title: `${RUN} quarantined document`,
+        category: "ACCOUNTING",
+        fileName: `${RUN}-quarantined.pdf`,
+        storageKey: `accounting/business-documents/quarantine/${RUN}-quarantined.pdf`,
+        mimeType: "application/pdf",
+        sizeBytes: PDF.length,
+        sha256: brandDoc.sha256,
+        storageStatus: "QUARANTINED",
+        quarantineReason: "Held in quarantine until a malware scan completes.",
+        legalEntityId: state.entityId,
+      },
+    });
+    state.quarantinedDocumentId = held.id;
+    await prisma.businessDocument.update({ where: { id: doc.id }, data: { taxYear: 2025 } });
   });
 
   test("5. updates registration status with evidence and owner confirmation", async ({ page }) => {
@@ -309,11 +396,13 @@ test.describe("Business owner workflow", () => {
     await selectByLabel(form, "legalEntityId", ENTITY);
     await selectByLabel(form, "transactionId", `${RUN} entity expense`);
     await form.getByRole("button", { name: "Upload", exact: true }).click();
-    await expectFlash(page, /quarantine/i);
+    await expectFlash(page, /malware scan|quarantine/i);
     const receipt = await prisma.businessDocument.findFirstOrThrow({ where: { title: `${RUN} receipt` } });
     expect(receipt.transactionId).toBe(state.transactionId);
-    await page.locator("tr").filter({ hasText: `${RUN} receipt` }).getByRole("button", { name: "Release from quarantine" }).click();
-    await expectFlash(page, /updated/i);
+    if (receipt.storageStatus === "QUARANTINED") {
+      await page.locator("tr").filter({ hasText: `${RUN} receipt` }).getByRole("button", { name: "Scan again" }).click();
+      await expectFlash(page, /scan|quarantine/i);
+    }
     expect((await prisma.businessDocument.findUniqueOrThrow({ where: { id: receipt.id } })).storageStatus).toBe("AVAILABLE");
   });
 
@@ -349,6 +438,8 @@ test.describe("Business owner workflow", () => {
     const invite = formWith(page, "Create invitation");
     await invite.locator('input[name="email"]').fill(ACCOUNTANT_EMAIL);
     await invite.locator(`input[name="legalEntityIds"][value="${state.entityId}"]`).check();
+    const allowedBrand = await prisma.businessBrand.findFirstOrThrow({ where: { name: BRAND } });
+    await invite.locator(`input[name="brandIds"][value="${allowedBrand.id}"]`).check();
     await invite.getByRole("button", { name: "Create invitation" }).click();
     const code = page.locator("code").filter({ hasText: "/accountant/invite/" });
     await expect(code).toBeVisible();
@@ -357,7 +448,7 @@ test.describe("Business owner workflow", () => {
 });
 
 async function accountantLogin(page: Page, code?: string) {
-  await page.goto("/accountant/login");
+  await page.goto("/accountant/login", { waitUntil: "networkidle" });
   await page.locator("#email").fill(ACCOUNTANT_EMAIL);
   await page.locator("#password").fill(ACCOUNTANT_PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -403,7 +494,7 @@ test.describe("Accountant workflow with an accountant session", () => {
     const secret = (await page.locator("p.font-mono").textContent())!.trim();
     expect(secret).toMatch(/^[A-Z2-7]+$/);
     state.totpSecret = secret;
-    await page.locator('form:has(button:text-is("Enable")) input[name="code"]').fill(totpCode(secret));
+    await page.locator('form:has(button:text-is("Enable")) input[name="code"]').fill(totpCode(secret, Date.now() - 30_000));
     await page.getByRole("button", { name: "Enable", exact: true }).click();
     await expectFlash(page, /enabled/i);
     const stored = await prisma.accountantAccess.findUniqueOrThrow({ where: { email: ACCOUNTANT_EMAIL } });
@@ -421,9 +512,18 @@ test.describe("Accountant workflow with an accountant session", () => {
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.getByText("Invalid authenticator code.")).toBeVisible();
 
-    await page.locator("#totp").fill(totpCode(state.totpSecret!));
+    const loginCode = totpCode(state.totpSecret!);
+    await page.locator("#totp").fill(loginCode);
     await page.getByRole("button", { name: "Sign in" }).click();
     await page.waitForURL(/\/accountant$/);
+
+    const replayContext = await browser.newContext();
+    const replay = await replayContext.request.post("/api/accountant/login", {
+      data: { email: ACCOUNTANT_EMAIL, password: ACCOUNTANT_PASSWORD, totp: loginCode },
+    });
+    expect(replay.status()).toBe(401);
+    expect(replay.headers()["set-cookie"] ?? "").not.toContain("accountant_session=");
+    await replayContext.close();
     const cookies = await context.cookies();
     expect(cookies.some((c) => c.name === "accountant_session" && c.httpOnly)).toBe(true);
     expect(cookies.some((c) => c.name === "admin_access")).toBe(false);
@@ -441,8 +541,23 @@ test.describe("Accountant workflow with an accountant session", () => {
     await page.goto("/accountant/documents");
     await expect(page.getByText(`${RUN} formation evidence`).first()).toBeVisible();
     await expect(page.getByText(`${RUN} other entity document`)).toHaveCount(0);
+    await expect(page.getByText("Accountant uploads stay disabled unless malware scanning is available.")).toBeVisible();
+    await expect(page.getByText(`${RUN} restricted brand document`)).toHaveCount(0);
+    await expect(page.getByText(`${RUN} personal tax document`)).toHaveCount(0);
+    await expect(page.getByText(`${RUN} quarantined document`)).toHaveCount(0);
     await page.goto("/accountant/registrations");
     await expect(page.getByText(`${RUN} Certificate of formation`).first()).toBeVisible();
+    await page.goto("/accountant/transactions");
+    await expect(page.getByRole("heading", { name: "Transactions" })).toBeVisible();
+    await expect(page.getByText(`${RUN} entity expense`).first()).toBeVisible();
+    const workspace = await prisma.taxYearWorkspace.findFirstOrThrow({ where: { legalEntityId: state.entityId, taxYear: 2025 } });
+    state.taxWorkspaceId = workspace.id;
+    await page.goto(`/accountant/taxes?id=${workspace.id}`);
+    await expect(page.getByText(`${RUN} formation evidence`).first()).toBeVisible();
+    await expect(page.getByText(`${RUN} personal tax document`)).toHaveCount(0);
+    await page.goto("/accountant");
+    await expect(page.getByText(ENTITY).first()).toBeVisible();
+    await expect(page.getByText(OTHER_ENTITY)).toHaveCount(0);
     await page.goto("/accountant/packages");
     const entityOptions = await page.locator('select[name="legalEntityId"] option').allTextContents();
     expect(entityOptions.some((o) => o.includes(ENTITY))).toBe(true);
@@ -465,7 +580,24 @@ test.describe("Accountant workflow with an accountant session", () => {
     await expect(page.getByText(`${RUN} missing receipt request`).first()).toBeVisible();
     const request = await prisma.accountantRequest.findFirstOrThrow({ where: { title: `${RUN} missing receipt request` } });
     expect(request.legalEntityId).toBe(state.entityId);
+    state.requestId = request.id;
     await context.close();
+
+    const ownerContext = await browser.newContext({ storageState: OWNER_STATE });
+    const owner = await ownerContext.newPage();
+    await owner.goto("/admin/accounting/accountant");
+    const requestCard = owner.locator("div, article, section").filter({ has: owner.getByText(`${RUN} missing receipt request`, { exact: true }) }).filter({ has: owner.getByRole("button", { name: "Update", exact: true }) }).last();
+    await requestCard.locator('input[name="body"]').fill(`${RUN} owner response with synthetic receipt details`);
+    await requestCard.locator('select[name="status"]').selectOption("RESOLVED");
+    await requestCard.getByRole("button", { name: "Update", exact: true }).click();
+    await expectFlash(owner, /updated|request|response/i);
+    await ownerContext.close();
+
+    const review = await newAccountantPage(browser, ACCOUNTANT_STATE);
+    await review.page.goto("/accountant/requests");
+    await expect(review.page.getByText(`${RUN} owner response with synthetic receipt details`).first()).toBeVisible();
+    await review.context.close();
+    expect((await prisma.accountantRequest.findUniqueOrThrow({ where: { id: request.id } })).status).toBe("RESOLVED");
   });
 
   test("6. downloads an authorized package", async ({ browser }) => {
@@ -514,10 +646,59 @@ test.describe("Accountant workflow with an accountant session", () => {
 
     const ownerPage = await page.request.get("/api/admin/accounting/documents/" + state.documentId + "/download");
     expect([401, 403]).toContain(ownerPage.status());
+
+    for (const id of [state.restrictedBrandDocumentId, state.personalTaxDocumentId, state.quarantinedDocumentId]) {
+      const denied = await page.request.get(`/api/accountant/business-documents/${id}/download`);
+      expect([404, 409]).toContain(denied.status());
+    }
+    const otherKey = (await prisma.businessDocument.findUniqueOrThrow({ where: { id: state.otherDocumentId } })).storageKey;
+    const quarantinedKey = (await prisma.businessDocument.findUniqueOrThrow({ where: { id: state.quarantinedDocumentId } })).storageKey;
+    for (const key of [otherKey, quarantinedKey]) {
+      const denied = await page.request.get(`/api/accountant/download?key=${encodeURIComponent(key)}`);
+      expect(denied.status()).toBe(404);
+    }
+    const publicMedia = await page.request.get(`/api/media/public?key=${encodeURIComponent(quarantinedKey)}`);
+    expect(publicMedia.status()).toBe(400);
+
+    const mutation = await page.request.patch(`/api/accountant/expenses/${state.transactionId}`, { data: { category: "changed by accountant" } });
+    expect([401, 403, 404]).toContain(mutation.status());
+    const createExpense = await page.request.post("/api/accountant/expenses", { data: { title: `${RUN} accountant expense`, amount: "1.00" } });
+    expect([400, 401, 403]).toContain(createExpense.status());
+    const note = await page.request.post("/api/accountant/notes", { data: { body: `${RUN} unauthorized note` } });
+    expect([400, 401, 403]).toContain(note.status());
+    const receiptUpload = await page.request.post("/api/accountant/receipts/upload-url", {
+      data: { fileName: `${RUN}.pdf`, contentType: "application/pdf", size: PDF.length },
+    });
+    expect([401, 403]).toContain(receiptUpload.status());
+    const adminMutation = await page.request.post("/api/admin/accountant-access", { data: { email: `${RUN}-intruder@example.test` } });
+    expect([401, 403]).toContain(adminMutation.status());
+
+    const unchanged = await prisma.accountingTransaction.findUniqueOrThrow({ where: { id: state.transactionId } });
+    expect(unchanged.amount.toFixed(2)).toBe("64.20");
     await context.close();
   });
 
-  test("8. confirms revocation ends access", async ({ browser }) => {
+  test("8. rejects expired invitations", async ({ browser }) => {
+    const token = randomBytes(32).toString("base64url");
+    const email = `${RUN}-expired@example.test`;
+    await prisma.accountantInvitation.create({
+      data: {
+        email,
+        tokenHash: createHash("sha256").update(token).digest("hex"),
+        legalEntityIds: [state.entityId!],
+        brandIds: [],
+        expiresAt: new Date(Date.now() - 60_000),
+      },
+    });
+    const { context, page } = await newAccountantPage(browser);
+    await page.goto(`/accountant/invite/${token}`);
+    await expect(page.getByText("This invitation has expired.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Create accountant account" })).toHaveCount(0);
+    expect(await prisma.accountantAccess.count({ where: { email } })).toBe(0);
+    await context.close();
+  });
+
+  test("9. confirms revocation ends access", async ({ browser }) => {
     const accountant = await newAccountantPage(browser, ACCOUNTANT_STATE);
     await accountant.page.goto("/accountant");
     await expect(accountant.page).toHaveURL(/\/accountant$/);
@@ -541,8 +722,50 @@ test.describe("Accountant workflow with an accountant session", () => {
     const stored = await prisma.accountantAccess.findUniqueOrThrow({ where: { email: ACCOUNTANT_EMAIL } });
     expect(stored.isActive).toBe(false);
     expect(stored.revokedAt).not.toBeNull();
+
+    const loginContext = await browser.newContext();
+    const loginPage = await loginContext.newPage();
+    await accountantLogin(loginPage);
+    await expect(loginPage.getByText("Account is disabled.")).toBeVisible();
+    expect((await loginContext.cookies()).some((c) => c.name === "accountant_session")).toBe(false);
+    await loginContext.close();
     await ownerContext.close();
     await accountant.context.close();
+  });
+
+  test("10. rejects expired accountant sessions", async ({ browser }) => {
+    const access = await prisma.accountantAccess.findUniqueOrThrow({ where: { email: ACCOUNTANT_EMAIL } });
+    const expiredToken = await new SignJWT({ sv: access.sessionVersion })
+      .setSubject(access.id)
+      .setProtectedHeader({ alg: "HS256" })
+      .setIssuedAt(Math.floor(Date.now() / 1000) - 9 * 3600)
+      .setExpirationTime(Math.floor(Date.now() / 1000) - 3600)
+      .sign(new TextEncoder().encode(process.env.ACCOUNTANT_SESSION_SECRET));
+    const context = await browser.newContext();
+    await context.addCookies([{ name: "accountant_session", value: expiredToken, domain: "127.0.0.1", path: "/" }]);
+    const page = await context.newPage();
+    await page.goto("/accountant/documents");
+    await expect(page).toHaveURL(/\/accountant\/login/);
+    expect((await page.request.get(`/api/accountant/business-documents/${state.documentId}/download`)).status()).toBe(401);
+    await context.close();
+  });
+
+  test("11. enforces accountant login rate limiting", async ({ browser }) => {
+    await resetLocalLoginCounters();
+    const context = await browser.newContext();
+    const statuses: number[] = [];
+    for (let i = 0; i < 10; i++) {
+      const response = await context.request.post("/api/accountant/login", {
+        data: { email: `${RUN}-unknown@example.test`, password: "incorrect-password-123" },
+      });
+      statuses.push(response.status());
+    }
+    expect(statuses.slice(0, 8).every((status) => status === 401)).toBe(true);
+    expect(statuses.slice(8)).toEqual([429, 429]);
+    const bucket = await prisma.rateLimitBucket.findFirst({ where: { key: { startsWith: "accountant-login:" } }, orderBy: { count: "desc" } });
+    expect(bucket?.count ?? 0).toBeGreaterThanOrEqual(8);
+    await context.close();
+    await resetLocalLoginCounters();
   });
 });
 
@@ -558,6 +781,46 @@ test.describe("Anonymous access", () => {
     expect(download.status()).toBe(401);
     const localFile = await page.request.get("/.business-accounting-storage/accounting/business-documents/quarantine/");
     expect(localFile.status()).toBe(404);
+    for (const route of [
+      "/api/accountant/transactions",
+      "/api/accountant/invoices",
+      "/api/accountant/payments",
+      "/api/accountant/expenses",
+      "/api/accountant/documents",
+      "/api/accountant/export/transactions",
+      `/api/accountant/business-exports/${state.packageHref?.split("/").pop() ?? "missing"}`,
+      `/api/admin/accounting/documents/${state.documentId}/download`,
+      `/api/admin/accounting/exports/${state.packageHref?.split("/").pop() ?? "missing"}`,
+    ]) {
+      const response = await page.request.get(route);
+      expect([401, 403, 404], route).toContain(response.status());
+      expect(response.headers()["content-type"] ?? "", route).not.toContain("application/zip");
+      expect(response.headers()["content-type"] ?? "", route).not.toContain("application/pdf");
+    }
+    for (const route of ["/accountant", "/accountant/documents", "/accountant/packages", "/accountant/transactions", "/admin/accounting/documents"]) {
+      await page.goto(route);
+      await expect(page, route).toHaveURL(/\/(admin|accountant)\/login/);
+    }
+    await context.close();
+  });
+
+  test("denies client-style sessions access to accounting records", async ({ browser }) => {
+    const context = await browser.newContext();
+    await context.addCookies([
+      { name: "client_session", value: "synthetic-client-token", domain: "127.0.0.1", path: "/" },
+      { name: "bl_client", value: "synthetic-client-token", domain: "127.0.0.1", path: "/" },
+      { name: "gallery_access", value: "synthetic", domain: "127.0.0.1", path: "/" },
+    ]);
+    const page = await context.newPage();
+    await page.goto("/accountant/documents");
+    await expect(page).toHaveURL(/\/accountant\/login/);
+    for (const route of [
+      `/api/accountant/business-documents/${state.documentId}/download`,
+      "/api/accountant/transactions",
+      `/api/admin/accounting/documents/${state.documentId}/download`,
+    ]) {
+      expect([401, 403], route).toContain((await page.request.get(route)).status());
+    }
     await context.close();
   });
 });

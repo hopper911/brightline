@@ -9,7 +9,8 @@ import { isAccountingPrivateKey } from "@/lib/accountant/r2-keys";
 import { prisma } from "@/lib/prisma";
 import { loadAccountantScope, scopeWhere } from "@/lib/business-accounting/access";
 import { validateUpload } from "@/lib/business-accounting/file-validation";
-import { getObjectBuffer } from "@/lib/storage-r2";
+import { getPrivateObject } from "@/lib/business-accounting/storage";
+import { scanForMalware } from "@/lib/business-accounting/malware-scan";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -85,7 +86,7 @@ export async function POST(req: Request) {
 
   let stored: Buffer;
   try {
-    stored = await getObjectBuffer(kNorm);
+    stored = await getPrivateObject(kNorm);
   } catch {
     return NextResponse.json({ ok: false, error: "The uploaded file could not be read from storage." }, { status: 400 });
   }
@@ -94,6 +95,13 @@ export async function POST(req: Request) {
     return NextResponse.json(
       { ok: false, error: validation.ok ? "The stored file does not match the declared upload." : validation.reason },
       { status: 400 }
+    );
+  }
+  const scan = await scanForMalware(stored, parsed.data.fileName);
+  if (scan.status !== "clean") {
+    return NextResponse.json(
+      { ok: false, error: scan.status === "infected" ? "The file failed the malware scan and was not accepted." : "The file could not be cleared by a malware scan and was not accepted." },
+      { status: 409 }
     );
   }
 
@@ -114,7 +122,7 @@ export async function POST(req: Request) {
       legalEntityId: linkedExpense?.legalEntityId ?? undefined,
       businessBrandId: linkedExpense?.businessBrandId ?? undefined,
       studioExpenseId: parsed.data.studioExpenseId ?? undefined,
-      uploadedByAccountantId: ctx.kind === "accountant" ? ctx.accountantAccess.id : undefined,
+      uploadedByAccountantId: undefined,
     },
     select: { id: true },
   });

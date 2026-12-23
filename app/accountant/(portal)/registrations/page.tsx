@@ -17,7 +17,7 @@ export default async function AccountantRegistrationsPage() {
   const scope = await loadAccountantScope(ctx);
   const [registrations, checklist] = await Promise.all([
     prisma.businessRegistration.findMany({
-      where: scopeWhere(scope, "brandId"),
+      where: scopeWhere(scope, "brandId", { entityRequired: true }),
       orderBy: [{ renewalDeadline: { sort: "asc", nulls: "last" } }],
       include: {
         legalEntity: { select: { proposedName: true, verifiedLegalName: true } },

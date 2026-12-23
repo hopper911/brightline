@@ -23,12 +23,20 @@ function loadDevelopmentEnv() {
   }
 }
 loadDevelopmentEnv();
+// Optional least-privilege runtime role rehearsal. The local-only guard below still applies.
+if (process.env.BUSINESS_ACCOUNTING_TEST_DATABASE_URL) {
+  process.env.DATABASE_URL = process.env.BUSINESS_ACCOUNTING_TEST_DATABASE_URL;
+}
 
 const target = new URL(process.env.DATABASE_URL ?? "");
 if (!["localhost", "127.0.0.1"].includes(target.hostname) || target.pathname !== "/brightline_business_accounting_dev") {
   throw new Error("Hardening tests only run against the isolated local database brightline_business_accounting_dev.");
 }
 process.env.BUSINESS_ACCOUNTING_LOCAL_STORAGE = "1";
+process.env.CLAMSCAN_PATH = process.env.CLAMSCAN_PATH || "/opt/homebrew/bin/clamscan";
+process.env.CLAMAV_DATABASE_DIR = process.env.CLAMAV_DATABASE_DIR || "/tmp/ba-release/clamdb";
+process.env.CLAMDSCAN_PATH = process.env.CLAMDSCAN_PATH || "/opt/homebrew/bin/clamdscan";
+process.env.CLAMD_CONFIG = process.env.CLAMD_CONFIG || "/tmp/ba-release/clamd.conf";
 
 const { prisma } = await import("@/lib/prisma");
 const entities = await import("./entities");
@@ -46,6 +54,8 @@ const validation = await import("./file-validation");
 const auth = await import("@/lib/accountant/auth");
 const jwt = await import("@/lib/accountant/jwt");
 const legacyCsv = await import("@/lib/accountant/csv");
+const { createAdminSessionToken } = await import("@/lib/admin-session");
+const ownerCookie = `admin_access=${createAdminSessionToken()}`;
 const { POST: login } = await import("@/app/api/accountant/login/route");
 const { GET: accountantDocumentDownload } = await import("@/app/api/accountant/business-documents/[id]/download/route");
 const { GET: ownerDocumentDownload } = await import("@/app/api/admin/accounting/documents/[id]/download/route");
@@ -189,7 +199,8 @@ afterAll(async () => {
 describe("Document security and quarantine", () => {
   it("holds validated uploads in quarantine and stores them outside public/", async () => {
     const doc = await upload("quarantine upload", { legalEntityId: entityA });
-    expect(doc.storageStatus).toBe("QUARANTINED");
+    expect(doc.storageStatus).toBe("AVAILABLE");
+    expect(doc.quarantineReason).toBeNull();
     expect(doc.storageKey).toMatch(/^accounting\/business-documents\/quarantine\//);
     expect(existsSync(path.join(process.cwd(), "public", doc.storageKey))).toBe(false);
     expect(existsSync(path.join(process.cwd(), ".business-accounting-storage", doc.storageKey))).toBe(true);
@@ -201,12 +212,31 @@ describe("Document security and quarantine", () => {
     const accountant = await makeAccountant("quarantine-reader");
     await prisma.accountantEntityGrant.create({ data: { accountantAccessId: accountant.id, legalEntityId: entityA } });
     const doc = await upload("quarantined visibility", { legalEntityId: entityA });
+    await prisma.businessDocument.update({
+      where: { id: doc.id },
+      data: { storageStatus: "QUARANTINED", quarantineReason: documents.SCAN_UNAVAILABLE_REASON },
+    });
 
     const denied = await accountantDocumentDownload(
       new Request(`http://localhost/api/accountant/business-documents/${doc.id}/download`, { headers: { cookie: accountant.cookie } }),
       params(doc.id)
     );
     expect(denied.status).toBe(404);
+    const ownerQuarantined = await ownerDocumentDownload(
+      new Request(`http://localhost/api/admin/accounting/documents/${doc.id}/download`, { headers: { cookie: ownerCookie } }),
+      params(doc.id)
+    );
+    expect(ownerQuarantined.status).toBe(409);
+    const ownerPreview = await ownerDocumentDownload(
+      new Request(`http://localhost/api/admin/accounting/documents/${doc.id}/download?preview=1`, { headers: { cookie: ownerCookie } }),
+      params(doc.id)
+    );
+    expect(ownerPreview.status).toBe(409);
+    const ownerViaKey = await legacyDownload(
+      new Request(`http://localhost/api/accountant/download?key=${encodeURIComponent(doc.storageKey)}`, { headers: { cookie: ownerCookie } })
+    );
+    expect(ownerViaKey.status).toBe(404);
+
     const viaKey = await legacyDownload(
       new Request(`http://localhost/api/accountant/download?key=${encodeURIComponent(doc.storageKey)}`, { headers: { cookie: accountant.cookie } })
     );
@@ -219,7 +249,8 @@ describe("Document security and quarantine", () => {
     );
     expect(before.zip.toString("latin1")).not.toContain(doc.fileName);
 
-    await release(doc.id);
+    const rescanned = await documents.rescanBusinessDocument(doc.id);
+    expect(rescanned.storageStatus).toBe("AVAILABLE");
     const allowed = await accountantDocumentDownload(
       new Request(`http://localhost/api/accountant/business-documents/${doc.id}/download`, { headers: { cookie: accountant.cookie } }),
       params(doc.id)
@@ -259,6 +290,42 @@ describe("Document security and quarantine", () => {
     expect(validation.validateUpload({ fileName: "empty.pdf", declaredType: "application/pdf", bytes: Buffer.alloc(0) }).ok).toBe(false);
   });
 
+  it("rejects the EICAR test file and keeps unscanned files quarantined", async () => {
+    const infected = await documents.uploadBusinessDocument({
+      title: `${RUN} eicar`,
+      category: "ACCOUNTING",
+      fileName: "eicar.txt",
+      contentType: "text/plain",
+      bytes: Buffer.from("X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"),
+      legalEntityId: entityA,
+    });
+    expect(infected.storageStatus).toBe("REJECTED");
+    expect(infected.quarantineReason).toMatch(/Malware scan rejected/);
+    const download = await ownerDocumentDownload(
+      new Request(`http://localhost/api/admin/accounting/documents/${infected.id}/download`, { headers: { cookie: ownerCookie } }),
+      params(infected.id)
+    );
+    expect(download.status).toBe(409);
+
+    const previousScan = process.env.CLAMSCAN_PATH;
+    const previousClamd = process.env.CLAMDSCAN_PATH;
+    const previousConfig = process.env.CLAMD_CONFIG;
+    process.env.CLAMSCAN_PATH = "/tmp/ba-release/missing-clamscan";
+    delete process.env.CLAMDSCAN_PATH;
+    delete process.env.CLAMD_CONFIG;
+    const unscanned = await upload("scanner unavailable", { legalEntityId: entityA });
+    process.env.CLAMSCAN_PATH = previousScan;
+    if (previousClamd) process.env.CLAMDSCAN_PATH = previousClamd;
+    if (previousConfig) process.env.CLAMD_CONFIG = previousConfig;
+    expect(unscanned.storageStatus).toBe("QUARANTINED");
+    expect(unscanned.quarantineReason).toBe(documents.SCAN_UNAVAILABLE_REASON);
+    const held = await ownerDocumentDownload(
+      new Request(`http://localhost/api/admin/accounting/documents/${unscanned.id}/download`, { headers: { cookie: ownerCookie } }),
+      params(unscanned.id)
+    );
+    expect(held.status).toBe(409);
+  });
+
   it("versions documents, preserves the previous version, and refuses invalid replacements", async () => {
     const doc = await upload("versioned", { legalEntityId: entityA });
     await release(doc.id);
@@ -271,7 +338,7 @@ describe("Document security and quarantine", () => {
       versionOfDocumentId: doc.id,
     });
     expect(next.currentVersion).toBe(2);
-    expect(next.storageStatus).toBe("QUARANTINED");
+    expect(next.storageStatus).toBe("AVAILABLE");
     const versions = await prisma.businessDocumentVersion.findMany({ where: { documentId: doc.id } });
     expect(versions.map((v) => v.version)).toEqual([1]);
     expect((await storage.getPrivateObject(versions[0].storageKey)).equals(PDF)).toBe(true);
@@ -441,6 +508,24 @@ describe("Accountant authentication lifecycle", () => {
       new Request("http://localhost/api/accountant/payments", { headers: { cookie: sessionCookie } })
     );
     expect(ctx?.kind).toBe("accountant");
+
+    const replay = await login(loginRequest({ email: accountant.email, password: PASSWORD, totp: totp.totpCode(secret) }, ip));
+    expect(replay.status).toBe(401);
+    expect(replay.headers.get("set-cookie")).toBeNull();
+
+    const issued = success.headers.get("set-cookie") ?? "";
+    const fixed = await login(
+      new Request("http://localhost/api/accountant/login", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-real-ip": ip, cookie: "accountant_session=attacker-chosen-session" },
+        body: JSON.stringify({ email: accountant.email, password: PASSWORD, totp: totp.totpCode(secret, Date.now(), 1) }),
+      })
+    );
+    expect(fixed.status).toBe(200);
+    const freshCookie = (fixed.headers.get("set-cookie") ?? "").split(";")[0];
+    expect(freshCookie.startsWith("accountant_session=")).toBe(true);
+    expect(freshCookie).not.toContain("attacker-chosen-session");
+    expect(freshCookie).not.toBe(issued.split(";")[0]);
   });
 
   it("rate limits repeated login attempts", async () => {
@@ -666,6 +751,22 @@ describe("Financial integrity", () => {
     expect(summary.recordedRevenue.toFixed(2)).toBe("974.50");
     expect(summary.recordedExpenses.toFixed(2)).toBe("75.25");
     expect(summary.ownerContributions.toFixed(2)).toBe("2000.00");
+
+    const fees = transactions.computeFinancialSummary({
+      transactions: [
+        row("INCOME", "100.00"),
+        row("PAYMENT_PROCESSING_FEE", "3.20"),
+        { ...row("EXPENSE", "18.00"), receiptCount: 0 },
+        { ...row("EXPENSE", "9.00"), reviewStatus: "NEEDS_REVIEW" },
+      ],
+      invoices: [],
+      payments: [{ amount: D("100.00"), recordStatus: "COMPLETED" }],
+      expenses: [],
+    });
+    expect(fees.recordedExpenses.toFixed(2)).toBe("30.20");
+    expect(fees.paymentsReceived.toFixed(2)).toBe("100.00");
+    expect(fees.missingReceipts).toBe(1);
+    expect(fees.pendingReview).toBe(1);
   });
 
   it("reconciles invoices with payments and keeps linked transactions from double counting", async () => {

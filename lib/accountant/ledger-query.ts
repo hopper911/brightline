@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
-import { adjustmentToRow, expenseToRow, paymentToRow, type UnifiedLedgerRow } from "@/lib/accountant/ledger";
+import { accountingTransactionToRow, adjustmentToRow, expenseToRow, paymentToRow, type UnifiedLedgerRow } from "@/lib/accountant/ledger";
 import type { AccountantScope } from "@/lib/business-accounting/access";
 import { scopeWhere } from "@/lib/business-accounting/access";
 
@@ -45,7 +45,7 @@ export async function loadUnifiedLedger(
   d: LedgerDateFilter,
   scope?: AccountantScope
 ): Promise<UnifiedLedgerRow[]> {
-  const [payments, expenses, adjustments] = await Promise.all([
+  const [payments, expenses, adjustments, transactions] = await Promise.all([
     prisma.studioPayment.findMany({
       where: scoped(paymentWhere(d), scope) as never,
       include: {
@@ -67,12 +67,19 @@ export async function loadUnifiedLedger(
         studioClient: { select: { companyName: true } },
       },
     }),
+    prisma.accountingTransaction.findMany({
+      where: scope
+        ? ({ AND: [adjustmentWhere(d), scopeWhere(scope, "brandId")] } as never)
+        : (adjustmentWhere(d) as never),
+      include: { category: { select: { name: true } } },
+    }),
   ]);
 
   const rows: UnifiedLedgerRow[] = [
     ...payments.map(paymentToRow),
     ...expenses.map(expenseToRow),
     ...adjustments.map(adjustmentToRow),
+    ...transactions.map(accountingTransactionToRow),
   ];
   rows.sort((a, b) => b.transactionDate.getTime() - a.transactionDate.getTime());
   return rows;

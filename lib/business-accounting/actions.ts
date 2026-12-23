@@ -14,7 +14,8 @@ import {
 import { loadAccountantScope, scopeAllowsRecord } from "./access";
 import { addRequestMessage, createAccountantInvitation, createAccountantRequest, revokeAccountantAccess, revokeAccountantSessions } from "./accountant-access";
 import { FORMATION_CHECKLIST } from "./constants";
-import { PENDING_RELEASE_REASON, uploadBusinessDocument } from "./documents";
+import { rescanBusinessDocument, uploadBusinessDocument } from "./documents";
+import { scanForMalware } from "./malware-scan";
 import {
   assignBrandToEntity,
   createBrand,
@@ -28,7 +29,8 @@ import { generateExportPackage } from "./export-package";
 import { confirmImport, createImportBatch, previewImport, type ColumnMapping } from "./imports";
 import { parseAmount, parseStrictDate } from "./money";
 import { createRegistration, parseApplicability, updateRegistration } from "./registrations";
-import { encryptTotpSecret, generateTotpSecret, verifyTotp, decryptTotpSecret } from "./totp";
+import { encryptTotpSecret, generateTotpSecret, decryptTotpSecret } from "./totp";
+import { consumeTotpCode } from "./totp-replay";
 import { createTransaction, updateTransactionReview } from "./transactions";
 import { DOCUMENT_CATEGORIES } from "./documents";
 import type { DocumentCategory } from "@prisma/client";
@@ -518,8 +520,14 @@ export async function uploadDocumentAction(formData: FormData) {
   const ctx = await requirePortal();
   const path = safeReturnPath(formData.get("returnTo"), ctx.kind === "owner" ? "/admin/accounting/documents" : "/accountant/documents");
   await run(path, "Document uploaded.", async () => {
-    if (ctx.kind === "accountant" && !ctx.permissions.canUploadReceipts) {
-      throw new BusinessRuleError("Your account cannot upload documents.", 403);
+    if (ctx.kind === "accountant") {
+      const probe = await scanForMalware(Buffer.from("%PDF-1.4\n%%EOF\n"), "scanner-probe.pdf");
+      if (probe.status === "unavailable") {
+        throw new BusinessRuleError("Accountant uploads are disabled because malware scanning is unavailable. Ask the owner to upload the document.", 403);
+      }
+      if (!ctx.permissions.canUploadReceipts) {
+        throw new BusinessRuleError("Your account cannot upload documents.", 403);
+      }
     }
     const file = formData.get("file");
     if (!(file instanceof File) || file.size === 0) throw new BusinessRuleError("Choose a file to upload.");
@@ -549,11 +557,12 @@ export async function uploadDocumentAction(formData: FormData) {
     });
     await auditAccountantAction({ ctx, action: "business.document.upload", entityType: "BusinessDocument", entityId: doc.id });
     if (doc.storageStatus === "REJECTED") {
-      return `The file was stored in quarantine and rejected: ${doc.quarantineReason}`;
+      return `The file was rejected: ${doc.quarantineReason}`;
     }
     if (doc.storageStatus === "QUARANTINED") {
-      return "Document uploaded and held in quarantine. The owner must release it before it can be downloaded by an accountant or included in an export.";
+      return "Document uploaded and held in quarantine. It cannot be previewed, downloaded, or included in an export until a malware scan clears it.";
     }
+    return "Document uploaded and cleared by the malware scan.";
   });
 }
 
@@ -567,30 +576,21 @@ export async function updateDocumentAction(formData: FormData) {
     if (action === "archive") {
       data.storageStatus = "ARCHIVED";
       data.archivedAt = new Date();
-    } else if (action === "release") {
-      const current = await prisma.businessDocument.findUnique({
-        where: { id },
-        select: { quarantineReason: true, storageStatus: true },
-      });
-      if (!current) throw new BusinessRuleError("Document not found.", 404);
-      if (current.storageStatus === "REJECTED" || (current.quarantineReason && current.quarantineReason !== PENDING_RELEASE_REASON)) {
-        throw new BusinessRuleError("A file that failed validation cannot be released. Upload a valid replacement.", 409);
-      }
-      if (current.storageStatus !== "QUARANTINED") {
-        throw new BusinessRuleError("Only a quarantined document can be released.", 409);
-      }
-      data.storageStatus = "AVAILABLE";
-      data.quarantineReason = null;
+    } else if (action === "release" || action === "rescan") {
+      const rescanned = await rescanBusinessDocument(id);
+      if (rescanned.storageStatus === "AVAILABLE") return "Malware scan cleared the document.";
+      if (rescanned.storageStatus === "REJECTED") return `Malware scan rejected the document: ${rescanned.quarantineReason}`;
+      return rescanned.quarantineReason ?? "The document remains quarantined.";
     } else if (action === "restore") {
       const current = await prisma.businessDocument.findUnique({ where: { id }, select: { quarantineReason: true, storageStatus: true } });
       if (!current) throw new BusinessRuleError("Document not found.", 404);
       if (current.storageStatus !== "ARCHIVED") {
         throw new BusinessRuleError("Only an archived document can be restored.", 409);
       }
-      if (current.quarantineReason && current.quarantineReason !== PENDING_RELEASE_REASON) {
-        throw new BusinessRuleError("A file that failed validation cannot be restored. Upload a valid replacement.", 409);
+      if (current.quarantineReason) {
+        throw new BusinessRuleError("A file that was not cleared by a malware scan cannot be restored. Upload a valid replacement.", 409);
       }
-      data.storageStatus = current.quarantineReason === PENDING_RELEASE_REASON ? "QUARANTINED" : "AVAILABLE";
+      data.storageStatus = "AVAILABLE";
       data.archivedAt = null;
     } else if (action === "share") {
       data.sharedWithAccountant = formData.get("sharedWithAccountant") === "on";
@@ -873,7 +873,7 @@ export async function confirmTotpAction(formData: FormData) {
   if (ctx.kind !== "accountant") finish("/accountant/settings", "error", "Multi-factor setup is available for accountant accounts.");
   await run("/accountant/settings", "Multi-factor authentication enabled.", async () => {
     const secret = decryptTotpSecret(ctx.accountantAccess.totpSecret);
-    if (!secret || !verifyTotp(secret, String(formData.get("code") ?? ""))) throw new BusinessRuleError("The code did not match. Try again.");
+    if (!secret || !(await consumeTotpCode(ctx.accountantAccess.id, secret, String(formData.get("code") ?? "")))) throw new BusinessRuleError("The code did not match. Try again.");
     await prisma.accountantAccess.update({
       where: { id: ctx.accountantAccess.id },
       data: { totpEnabled: true },
@@ -886,7 +886,7 @@ export async function disableTotpAction(formData: FormData) {
   if (ctx.kind !== "accountant") finish("/accountant/settings", "error", "Multi-factor setup is available for accountant accounts.");
   await run("/accountant/settings", "Multi-factor authentication disabled.", async () => {
     const secret = decryptTotpSecret(ctx.accountantAccess.totpSecret);
-    if (ctx.accountantAccess.totpEnabled && (!secret || !verifyTotp(secret, String(formData.get("code") ?? "")))) {
+    if (ctx.accountantAccess.totpEnabled && (!secret || !(await consumeTotpCode(ctx.accountantAccess.id, secret, String(formData.get("code") ?? ""))))) {
       throw new BusinessRuleError("Enter a current authenticator code to disable multi-factor authentication.");
     }
     await prisma.accountantAccess.update({

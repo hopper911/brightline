@@ -8,7 +8,8 @@ import {
 } from "@/lib/accountant/auth";
 import { ensureAccountantPlatformUser } from "@/lib/platform/identity/link-legacy";
 import { getClientIp, isRateLimitedAsync } from "@/lib/permissions/rate-limit";
-import { decryptTotpSecret, verifyTotp } from "@/lib/business-accounting/totp";
+import { decryptTotpSecret } from "@/lib/business-accounting/totp";
+import { consumeTotpCode } from "@/lib/business-accounting/totp-replay";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -69,7 +70,7 @@ export async function POST(req: Request) {
         { status: 401 }
       );
     }
-    if (!secret || !verifyTotp(secret, parsed.data.totp)) {
+    if (!secret || !(await consumeTotpCode(row.id, secret, parsed.data.totp))) {
       return NextResponse.json({ ok: false, mfaRequired: true, error: "Invalid authenticator code." }, { status: 401 });
     }
   }

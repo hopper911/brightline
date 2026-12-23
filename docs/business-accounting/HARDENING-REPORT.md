@@ -1,14 +1,17 @@
 # Hardening report
 
+Repository: `https://github.com/hopper911/brightline.git`
 Branch: `feat/business-accounting-center`
 Worktree: `/Users/kiril/Projects/worktrees/brightline-business-accounting`
-Checkpoint: local commit `1344080`, “Add the Studio OS business, accounting, and compliance center.”, parent `06e9c0e`. It was not pushed.
-Hardening changes after the checkpoint are uncommitted.
+Pushed checkpoint: `a20e4c8`, “Harden the accounting and compliance center for release review.”
+Final completion changes after `a20e4c8` are uncommitted in the worktree. They were not pushed because release gates remain blocked.
+
+Results below are from December 22, 2026.
 
 ## Original blockers
 
 1. `npm ci` failed because `package-lock.json` did not match `package.json`.
-2. `.vercelignore` excluded the accountant portal pages, APIs, components, libraries, and migration. The owner invoices page imports `@/lib/accountant/invoice-status`.
+2. `.vercelignore` excluded the accountant portal pages, APIs, components, libraries, and migration.
 3. Baseline validation had 21 TypeScript errors, 1 ESLint error, 95 warnings, and 2 failing tests in `lib/r2-browser-prefixes.test.ts`.
 4. The development database had no migration history, and replaying historical migrations from an empty database failed because of preexisting migration order.
 5. Row-level security had been checked only as the superuser `kiril`.
@@ -17,81 +20,43 @@ Hardening changes after the checkpoint are uncommitted.
 8. New invitations allowed review notes by default.
 9. Live R2 storage was unverified.
 
-## Resolved blockers
+## Resolved during hardening and final completion
 
-### Existing work and database target
+### Dependencies and deployment configuration
 
-- The accounting implementation was preserved in checkpoint `1344080`.
-- `DATABASE_URL` and `DIRECT_URL` point to local `brightline_business_accounting_dev`.
-- The guard reports a non-production target and blocks `ep-icy-field-ahhobt3q` and `ep-gentle-surf-axdeb8ho`.
-- `.env.development.local` and `.business-accounting-storage/` are ignored by Git.
-- The separate worktree `/Users/kiril/Projects/worktrees/brightline-typecheck` has the same status and diff before and after this work.
+- `package-lock.json` matches `package.json`, and a clean `npm ci` succeeds.
+- `.vercelignore` includes the accountant portal files required by the Accounting & Compliance Center.
+- The production build includes owner accounting pages, accountant pages including `/accountant/packages`, invitation pages, accountant APIs, and business document and export downloads.
 
-### Dependencies
+### Security and behavior fixes after `a20e4c8`
 
-`package.json` is unchanged. `package-lock.json` was regenerated with `npm install --package-lock-only --ignore-scripts`.
-
-| Package | Before | After |
-| --- | --- | --- |
-| Root `sharp` requirement in lockfile | `^0.35.4` | `0.35.6` |
-| `sharp` | 0.35.4 | 0.35.6 |
-| `@img/sharp-*` platform packages | 0.35.4 | 0.35.6 |
-| `@img/sharp-libvips-*` | 1.3.3 | 1.3.5 |
-| `@img/sharp-wasm32` | Missing at top level | 0.35.6 |
-| `semver` | 7.8.5 | 7.8.6 |
-
-The lockfile keeps Next.js 16.3.3 and Zod 3.25.76. Dependency upgrades from the typecheck worktree were not copied. `npm ci` succeeds from a clean installation.
-
-### Deployment configuration
-
-`.vercelignore` no longer excludes `app/accountant`, `app/api/accountant`, `app/api/admin/accountant-access`, `components/accountant`, `lib/accountant`, and `prisma/migrations/20260609120000_accountant_portal`. Exclusions for local files and unrelated contract, form, and documentation paths remain. A local copy with the ignore rules applied built successfully and included the required accounting and accountant routes.
-
-### Validation failures
-
-- Multipart completion buffers are typed as `Buffer` in four routes.
-- `SharedJournalArticleView.tsx` uses `[\s\S]` instead of the `s` flag.
-- Blog publish fixtures include `kind`.
-- `lib/modules/assets/process.ts` imports the Sharp metadata type.
-- The unsupported `sections` property was removed from the bulk import service.
-- Impossible lifecycle comparisons were removed from the completion queue, and verification fields were added.
-- The gallery detail page uses `next/link` for `/client`.
-- The R2 prefix expectations include `_trash/`, the trash quarantine prefix defined in `lib/r2-vaults-shared.ts` and covered by `lib/r2-vaults.test.ts`.
-- An unused lint directive was removed from the accountant export link, and accountant logout uses the Next.js router.
-
-Ten of these baseline source files match the uncommitted fixes in the typecheck worktree. The prefix test differs only by the explanatory comment. Zod 4 changes and dependency upgrades from that worktree were left out.
-
-TypeScript has 0 errors. ESLint has 0 errors and 93 warnings. The full Vitest suite passed: 822 tests passed and 5 skipped.
-
-### Migrations and row-level security
-
-`scripts/bootstrap-business-accounting-dev-db.mjs` creates a reproducible local development database. Fresh bootstrap and upgrade rehearsals matched the Prisma schema. Row-level security was checked with non-superuser roles. Details are in `MIGRATION-RUNBOOK.md`.
-
-### Document security
-
-Validated uploads remain quarantined until the owner releases them. Accountant downloads and export packages exclude unreleased files. Direct accountant receipt uploads are disabled because those records cannot be quarantined. Details are in `SECURITY-VALIDATION.md`.
-
-### Accountant authentication and permissions
-
-Invitation and authenticator lifecycle tests pass. New invitations disable review-note permission. Review-note and depreciation review writes require that permission. Restarting authenticator setup while it is enabled is refused.
-
-### Financial integrity
-
-Tests cover exact decimals, duplicate detection, reconciliation, refunds, transfers, owner contributions and distributions, pre-formation transactions, brand and entity separation, missing entity assignments, period boundaries, export totals, and CSV formula protection. Historical transactions remain unassigned after a later legal entity is created. No tax calculations or deduction decisions were added.
+- Quarantined documents cannot be previewed or downloaded by the owner or an accountant, including through the legacy key download route. The owner document list no longer links downloads for quarantined files.
+- Accountant uploads of business documents are disabled while malware scanning is unavailable. The accountant documents page shows that restriction.
+- Authenticator codes are accepted once. The accepted time step is recorded in the accountant audit log, and a database row lock prevents concurrent reuse. Enrollment, login, and disabling multi-factor authentication use this check.
+- A TypeScript error in accountant receipt finalization was fixed.
+- Accountant registrations failed to load when the invitation restricted access by brand, because the scope filter compared the required `legalEntityId` with null. Registration queries now omit that null comparison.
+- The accountant transactions page and transaction CSV export omitted records from the accounting transaction register, including imported historical transactions. Those records now appear with their category and a note when a linked record is excluded from totals.
+- The accountant dashboard now lists the legal entities and brands assigned to the accountant. The overdue card no longer displays the internal label `StudioInvoiceStatus.OVERDUE`.
 
 ### Browser workflows
 
-The owner browser workflow passed all 13 requested steps. The accountant browser workflow passed invitation acceptance, authenticator setup, and authenticator login. The remaining accountant browser steps did not complete because repeated login attempts reached the login rate limit. Details are in `TEST-RESULTS.md`.
+The browser suite passed all 26 tests: 13 owner steps, 11 accountant steps using an accountant session, and 2 anonymous and client-session checks. Details are in `TEST-RESULTS.md`.
+
+### Migration rehearsal from production
+
+A read-only dump of the production database was restored into a temporary local PostgreSQL 17 database. The accounting migration applied successfully, existing invoice and client records were unchanged, earlier migration history was unchanged, and repeated migration checks reported the database up to date. The temporary copy was deleted afterward. Details are in `MIGRATION-RUNBOOK.md`.
 
 ## Unresolved blockers
 
-- The accountant browser workflow is incomplete after authenticator login.
-
-- Live Cloudflare R2 verification is unresolved. No dedicated development R2 configuration was available, and production credentials and buckets were not used.
-- Malware scanning is unavailable. Quarantine with owner release controls business documents, and direct accountant receipt uploads are restricted.
-- The production application database role must be confirmed against the row-level security policy.
+- (Superseded December 23 by `RELEASE-READINESS.md`: dedicated private accounting buckets.) Live Cloudflare R2 verification is unresolved. Development has no R2 configuration. Preview and production both use the production bucket `brightline-main`, which also has a public `r2.dev` address. No dedicated private development or preview bucket was available, and synthetic files were not uploaded to production storage.
+- (Superseded December 23: ClamAV scanning added and manual release removed; see `RELEASE-READINESS.md`.) Malware scanning was unavailable. Quarantined files stayed inaccessible until the owner released them manually. Manual release is not malware scanning. Operating in this restricted mode requires explicit owner approval.
+- Production Vercel configuration does not include `ACCOUNTANT_SESSION_SECRET`. Accountant sessions and authenticator enrollment require it.
+- The production application connects as `neondb_owner`, which has `BYPASSRLS`. Row-level security does not restrict that role, so application authorization is the control that separates owner, accountant, client, and anonymous access.
+- The production release target branch is ambiguous. GitHub `main` at `c84b686` has 133 merge conflicts with the feature branch. `studio-os-cms-production-20260425` at `fe9b495` merges without conflicts.
+- The previous preview deployment for this branch was created in the Vercel project `brightline-portal`. Production runs in the Vercel project `brightline`.
 - Owner approval for production release has not been given.
 - Historical migration replay from an empty database remains blocked by preexisting migration order. Development databases use the bootstrap script.
 
 ## Recommendation
 
-**NO-GO for production release.** Live R2 storage is unverified, production configuration and role checks remain, and owner approval is outstanding. The release candidate can be reviewed locally.
+**NO-GO for production release.**

@@ -97,7 +97,7 @@ export async function collectPackage(selection: PackageSelection, scope: Account
         : Promise.resolve(null),
       selection.brandId ? prisma.businessBrand.findUnique({ where: { id: selection.brandId } }) : Promise.resolve(null),
       prisma.businessRegistration.findMany({
-        where: { AND: [newScope, entityFilter, txBrand] },
+        where: { AND: [scopeWhere(scope, "brandId", { entityRequired: true }), entityFilter, txBrand] },
         orderBy: { createdAt: "asc" },
       }),
       prisma.accountingTransaction.findMany({

@@ -14,6 +14,10 @@ function loadDevelopmentEnv() {
   }
 }
 loadDevelopmentEnv();
+// Optional least-privilege runtime role rehearsal. The local-only guard below still applies.
+if (process.env.BUSINESS_ACCOUNTING_TEST_DATABASE_URL) {
+  process.env.DATABASE_URL = process.env.BUSINESS_ACCOUNTING_TEST_DATABASE_URL;
+}
 
 const dbUrl = process.env.DATABASE_URL ?? "";
 const target = new URL(dbUrl);
@@ -21,6 +25,10 @@ if (!["localhost", "127.0.0.1"].includes(target.hostname) || target.pathname !==
   throw new Error("Business accounting tests only run against the isolated local database brightline_business_accounting_dev.");
 }
 process.env.BUSINESS_ACCOUNTING_LOCAL_STORAGE = "1";
+process.env.CLAMSCAN_PATH = process.env.CLAMSCAN_PATH || "/opt/homebrew/bin/clamscan";
+process.env.CLAMAV_DATABASE_DIR = process.env.CLAMAV_DATABASE_DIR || "/tmp/ba-release/clamdb";
+process.env.CLAMDSCAN_PATH = process.env.CLAMDSCAN_PATH || "/opt/homebrew/bin/clamdscan";
+process.env.CLAMD_CONFIG = process.env.CLAMD_CONFIG || "/tmp/ba-release/clamd.conf";
 
 const { prisma } = await import("@/lib/prisma");
 const entities = await import("./entities");
@@ -53,13 +61,12 @@ const ownerScope: import("./access").AccountantScope = {
 };
 const PDF = Buffer.from("%PDF-1.4\n% synthetic test document\n%%EOF\n");
 
-/** Simulates the owner's explicit release of a validated upload from quarantine. */
+/** Clean synthetic uploads are cleared by the malware scan. */
 async function releaseDocument(id: string) {
   const doc = await prisma.businessDocument.findUniqueOrThrow({ where: { id } });
-  if (doc.storageStatus !== "QUARANTINED" || doc.quarantineReason !== documents.PENDING_RELEASE_REASON) {
-    throw new Error("Only a validated quarantined document can be released.");
-  }
-  return prisma.businessDocument.update({ where: { id }, data: { storageStatus: "AVAILABLE", quarantineReason: null } });
+  if (doc.storageStatus === "AVAILABLE") return doc;
+  if (doc.storageStatus !== "QUARANTINED") throw new Error("Only a quarantined document can be scanned.");
+  return documents.rescanBusinessDocument(id);
 }
 
 const created = {
@@ -203,7 +210,8 @@ describe.sequential("Business, Accounting & Compliance Center", () => {
       legalEntityId: entityA,
       registrationId: reg.id,
     });
-    expect(evidence.storageStatus).toBe("QUARANTINED");
+    expect(evidence.storageStatus).toBe("AVAILABLE");
+    await prisma.businessDocument.update({ where: { id: evidence.id }, data: { storageStatus: "QUARANTINED", quarantineReason: documents.PENDING_SCAN_REASON } });
     await expect(registrations.updateRegistration(reg.id, { status: "ACTIVE" }, { ownerConfirmed: true })).rejects.toThrow(/supporting document/i);
     await releaseDocument(evidence.id);
     await expect(registrations.updateRegistration(reg.id, { status: "ACTIVE" }, { ownerConfirmed: false })).rejects.toThrow(/owner confirmation/i);
@@ -240,8 +248,8 @@ describe.sequential("Business, Accounting & Compliance Center", () => {
       bytes: PDF,
       legalEntityId: entityA,
     });
-    expect(doc.storageStatus).toBe("QUARANTINED");
-    expect(doc.quarantineReason).toBe(documents.PENDING_RELEASE_REASON);
+    expect(doc.storageStatus).toBe("AVAILABLE");
+    expect(doc.quarantineReason).toBeNull();
     expect(doc.storageKey).toContain("/quarantine/");
     const released = await releaseDocument(doc.id);
     expect(released.storageStatus).toBe("AVAILABLE");
@@ -427,7 +435,8 @@ describe.sequential("Business, Accounting & Compliance Center", () => {
       legalEntityId: entityA,
     });
     expect(receipt.transactionId).toBe(tx.id);
-    expect(receipt.storageStatus).toBe("QUARANTINED");
+    expect(receipt.storageStatus).toBe("AVAILABLE");
+    await prisma.businessDocument.update({ where: { id: receipt.id }, data: { storageStatus: "QUARANTINED", quarantineReason: documents.PENDING_SCAN_REASON } });
     const quarantinedSummary = await transactions.loadFinancialSummary({ legalEntityId: entityA });
     expect(quarantinedSummary.missingReceipts).toBe(before.missingReceipts);
     await releaseDocument(receipt.id);

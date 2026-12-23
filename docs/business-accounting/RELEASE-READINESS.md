@@ -2,7 +2,7 @@
 
 Date: December 22–23, 2026. Branch `feat/business-accounting-center`, release branch `release/studio-os-accounting-20261222` (release candidate `b0dfde1` plus this documentation update), draft PR #8.
 
-**Decision: GO for restricted release mode, pending the owner's explicit authorization.** Every mandatory gate passed: protected preview of `b0dfde1` (44/44, section 12) and live private R2 verification on the dev bucket (16/16, section 3). No production migration or accounting deployment has been performed. Separately, the post-rotation health check found that the March 2026 `brightline-portal` production deployment can no longer reach the database (section 13); it is outside this release but needs an owner decision. Nothing was migrated to production and the accounting release was not deployed to production. Production database credentials were rotated on December 23 (section 11).
+**Status: RELEASED to production in restricted mode on December 23, 2026, with the owner's authorization (section 14).** The accounting migration is applied, existing records are unchanged, and deployment `dpl_2Tr8rVuKRRe8LzdzHjh7EKxu96Ts` serves the accounting center with unscanned documents inaccessible, no manual release, and accountant uploads, invitations, and direct provisioning refused.
 
 ## 1. Summary
 
@@ -193,7 +193,7 @@ Local dev R2 verification: passed December 23 (16/16) with the separate temporar
 
 Open, mandatory:
 
-1. **Owner authorization** for the production migration and deployment.
+1. ~~Owner authorization for the production migration and deployment.~~ Granted and executed December 23 (section 14).
 
 Tracked separately: `Lead.studioLeadId` drift, 92 ESLint warnings, `npm audit` findings, historical migration replay order, accountant logout token invalidation (before enabling accountant access), `brightline-portal` production deployment (section 13).
 
@@ -281,3 +281,29 @@ Every Vercel project in the team, the Neon organization (projects `brightline`, 
 | Local `~/Desktop/brightline/tools/.env` (gitignored) | Old exposed password | Updated to the rotated owner credential; backup kept in the private secrets folder | Fixed |
 
 Options for `brightline-portal` production: redeploy it so it picks up the updated Production variables (it would rebuild the stale March `main` code), or retire the `portal.brightlinephotography.co` domain. Neither was done without the owner's decision.
+
+## 14. Production release (December 23, authorized by the owner)
+
+| Step | Result |
+| --- | --- |
+| Recovery branch | `br-mute-wind-ahngu9fv` (`pre-accounting/20261223`), from production `br-broad-night-ahm7260a` at LSN `0/DB582418`, 16:01 UTC; no compute attached. Neon now 10/10 |
+| Fingerprint before | 98 tables (row count and checksum over the existing columns) plus migration history: 75 migrations, 12 invoices, 3 Studio clients, 1 project, 1 gallery |
+| `prisma migrate deploy` (owner `DIRECT_URL`) | Applied only `20261221190000_business_accounting_center`; `migrate status` up to date; 76 migrations |
+| `scripts/db/runtime-role.sql` | Applied; 126 tables; every table except `_prisma_migrations` grants DML to `brightline_runtime`; 41 forced-RLS tables, each with an `app_runtime` policy; `brightline_app` has no elevated attributes; its password unchanged |
+| Fingerprint after | All 98 existing tables and the migration history identical |
+| Deployment | `dpl_2Tr8rVuKRRe8LzdzHjh7EKxu96Ts`, CLI deploy of a clean `git archive` of `692a14d` (release candidate `b0dfde1` plus documentation), READY; `brightlinephotography.com`, `www.brightlinephotography.com`, `brightlinephotography.co`, `www.brightlinephotography.co` all point to it |
+| Restricted mode | `BUSINESS_ACCOUNTING_ACCOUNTANT_INVITATIONS` and `CLAMSCAN_PATH` not set; 0 accountant accounts, 0 invitations, 0 legal entities |
+
+Production smoke test (installed Chrome and HTTP, 23 checks, 22 passed; the remaining check was a faulty expectation, explained below):
+
+- Public `/`, `/work`, `/galleries`, `/services`, `/about`, `/contact`, `/client`, `/admin/login`, `/accountant/login`: 200.
+- Anonymous `/admin/accounting` and `/accountant`: 307 to login. Anonymous document download: 401. Accountant API without a session: 401. `/api/media/public` with an `accounting/` key: refused.
+- Owner login; 36 operator and Studio OS pages plus `/admin/accounting` and 15 sub-pages: all 200, no error text.
+- Invitation form replaced by the restricted-mode notice; `POST /api/admin/accountant-access`: 403.
+- Synthetic 45-byte PDF uploaded to `brightline-accounting-private-prod`: `QUARANTINED`; download 409; "Scan again" read it back from R2 and it stayed quarantined; no manual release control.
+- Database sessions under live traffic: `brightline_app` only.
+- The header check expected the literal labels Work, Galleries, Services, About, Contact. The live header reads "BRIGHTLINE PHOTOGRAPHY About Work Commercial Advertising Contact Galleries Menu" and is byte-identical to the previous production deployment `dpl_8iVqn84hai4MivzeYeP4XiYLpJxG`, so the release did not change public navigation.
+
+The synthetic production document record and its audit entry were deleted (0 business documents remain). Its object `accounting/business-documents/quarantine/2026/12/66a9bdbe-cac3-4095-8761-3b544a52c98a-release-smoke.pdf` (45 bytes, quarantined, unreferenced) remains in the production bucket because the production accounting credential is write-only in Vercel; delete it from the Cloudflare dashboard.
+
+Rollback: promote `dpl_8iVqn84hai4MivzeYeP4XiYLpJxG` (the migration is additive; that build ran against the migrated schema shape it ignores). Restore data from `br-mute-wind-ahngu9fv` only if data were damaged. Keep the recovery branch until the release has been observed in production, then delete it to free the slot.

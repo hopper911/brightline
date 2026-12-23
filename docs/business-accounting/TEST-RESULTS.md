@@ -123,7 +123,10 @@ The same listing found 3 objects in the dev bucket, all `accounting/business-doc
 
 Release candidate `b0dfde1` on the protected `brightline-portal` preview with the rehearsal database and dev bucket: 44 of 44 checks passed. See `RELEASE-READINESS.md` section 12.
 
+## Production (December 23)
+
+After the authorized migration: fingerprint of all 98 existing tables and the migration history identical before and after; runtime role grants complete. Smoke test on `dpl_2Tr8rVuKRRe8LzdzHjh7EKxu96Ts`: 22 of 23 checks passed. The remaining one was a header check with a wrong expectation; the header is identical to the previous deployment. Results: public pages 200, anonymous access refused, 52 operator and accounting pages 200, invitations and direct provisioning refused, synthetic upload quarantined with download 409, no manual release, sessions only as `brightline_app`. See `RELEASE-READINESS.md` section 14.
+
 ## Not verified
 
 - Malware scanning on Vercel. Serverless functions cannot run ClamAV; production runs in restricted mode, where unscanned documents stay inaccessible.
-- Production behaviour of the accounting center. It has not been migrated or deployed.

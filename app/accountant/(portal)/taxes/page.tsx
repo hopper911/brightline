@@ -47,7 +47,7 @@ export default async function AccountantTaxYearsPage({
   });
   const selectedId = typeof sp.id === "string" ? sp.id : undefined;
   const selected = selectedId ? workspaces.find((w) => w.id === selectedId) ?? null : null;
-  const documents = selected
+  const documents = selected && ctx.permissions.canDownloadDocuments
     ? await prisma.businessDocument.findMany({
         where: {
           AND: [

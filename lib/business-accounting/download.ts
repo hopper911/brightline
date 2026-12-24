@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { getAccountantPortalContextFromRequest, auditAccountantAction } from "@/lib/accountant/auth";
 import { loadAccountantScope, scopeAllowsRecord } from "./access";
 import { documentVisibleToScope, logDocumentAccess } from "./documents";
+import { documentFileAccess, versionFileAccess } from "./file-access";
+import { PACKAGE_SECTION_PERMISSIONS, type PackageManifest } from "./export-package";
 import { getPrivateObject, signedPrivateDownload } from "./storage";
 
 function disposition(fileName: string, inline: boolean): string {
@@ -27,19 +29,6 @@ export async function serveBusinessDocument(req: Request, id: string, audience: 
   if (!documentVisibleToScope(scope, doc)) {
     return NextResponse.json({ ok: false, error: "Not found." }, { status: 404 });
   }
-  if (doc.storageStatus === "REJECTED") {
-    return NextResponse.json({ ok: false, error: "This file failed validation and is not available." }, { status: 409 });
-  }
-  if (doc.storageStatus === "QUARANTINED") {
-    return NextResponse.json(
-      { ok: false, error: "This file is held in quarantine and cannot be previewed or downloaded until a malware scan clears it." },
-      { status: 409 }
-    );
-  }
-  if (ctx.kind === "accountant" && doc.storageStatus !== "AVAILABLE") {
-    return NextResponse.json({ ok: false, error: "Not found." }, { status: 404 });
-  }
-
   const url = new URL(req.url);
   const versionParam = url.searchParams.get("version");
   let key = doc.storageKey;
@@ -49,9 +38,14 @@ export async function serveBusinessDocument(req: Request, id: string, audience: 
     if (ctx.kind !== "owner") return NextResponse.json({ ok: false, error: "Forbidden." }, { status: 403 });
     const version = doc.versions.find((v) => v.version === Number(versionParam));
     if (!version) return NextResponse.json({ ok: false, error: "Version not found." }, { status: 404 });
+    const decision = versionFileAccess(version, ctx.kind);
+    if (!decision.allowed) return NextResponse.json({ ok: false, error: decision.reason }, { status: decision.status });
     key = version.storageKey;
     fileName = version.fileName;
     mimeType = version.mimeType;
+  } else {
+    const decision = documentFileAccess(doc, ctx.kind);
+    if (!decision.allowed) return NextResponse.json({ ok: false, error: decision.reason }, { status: decision.status });
   }
   const preview = url.searchParams.get("preview") === "1";
   const inline = preview && INLINE_TYPES.has(mimeType);
@@ -98,6 +92,12 @@ export async function serveExportPackage(req: Request, id: string) {
     const scope = await loadAccountantScope(ctx);
     if (!scopeAllowsRecord(scope, { legalEntityId: pkg.legalEntityId, brandId: pkg.brandId })) {
       return NextResponse.json({ ok: false, error: "Not found." }, { status: 404 });
+    }
+    // Packages created before section tracking are treated as containing every section.
+    const recorded = (pkg.manifest as Partial<PackageManifest> | null)?.sections;
+    const sections = Array.isArray(recorded) ? recorded : (Object.keys(PACKAGE_SECTION_PERMISSIONS) as Array<keyof typeof PACKAGE_SECTION_PERMISSIONS>);
+    if (sections.some((section) => !ctx.permissions[PACKAGE_SECTION_PERMISSIONS[section]])) {
+      return NextResponse.json({ ok: false, error: "Forbidden." }, { status: 403 });
     }
   }
   if (pkg.expiresAt.getTime() < Date.now()) {

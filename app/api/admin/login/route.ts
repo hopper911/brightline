@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
-import { ADMIN_ACCESS_COOKIE } from "@/lib/admin-cookie";
-import { ADMIN_SESSION_MAX_AGE_SEC, createAdminSessionToken } from "@/lib/admin-session";
+import { ADMIN_ACCESS_COOKIE, adminCookieSecure } from "@/lib/admin-cookie";
+import { ADMIN_SESSION_MAX_AGE_SEC } from "@/lib/admin-session";
+import { issueAdminSession } from "@/lib/admin-session-store";
+import { adminMfaRequiredAtLogin, verifyAdminSecondFactor } from "@/lib/admin-mfa";
 import { timingSafeUtf8Equal } from "@/lib/crypto-buffer";
 import { ensureAdminPlatformUser } from "@/lib/platform/identity/link-legacy";
 import { getClientIp, isRateLimitedAsync } from "@/lib/permissions/rate-limit";
@@ -9,86 +11,75 @@ import { resolveAdminAccessCode } from "@/lib/resolve-admin-access-code";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/**
- * `Secure` cookies are not stored over HTTP. Production on Vercel is always HTTPS;
- * a local `next start` smoke test is often HTTP — use x-forwarded-proto / URL when present.
- */
-function cookieSecure(req: Request): boolean {
-  if (process.env.NODE_ENV !== "production") return false;
-  const forwarded = req.headers.get("x-forwarded-proto");
-  if (forwarded) {
-    return forwarded.split(",")[0]?.trim() === "https";
-  }
-  try {
-    return new URL(req.url).protocol === "https:";
-  } catch {
-    return false;
-  }
+const NO_STORE = { "Cache-Control": "no-store, max-age=0" };
+
+function deny(error: string, status: number, extra: Record<string, unknown> = {}) {
+  return NextResponse.json({ ok: false, error, ...extra }, { status, headers: NO_STORE });
 }
 
-/** Constant-time compare via SHA-256 digests (avoids length oracle on raw strings). */
-function timingSafeMatch(provided: string, expected: string): boolean {
-  return timingSafeUtf8Equal(provided, expected);
+async function slowDown() {
+  await new Promise((r) => setTimeout(r, 250 + Math.floor(Math.random() * 200)));
 }
 
 export async function POST(req: Request) {
   const ip = getClientIp(req);
+  const limits = { failClosed: true };
   if (
-    (await isRateLimitedAsync(ip, { scope: "admin-login", max: 8, windowMs: 15 * 60_000 })) ||
-    (await isRateLimitedAsync(ip, { scope: "admin-login-burst", max: 3, windowMs: 60_000 }))
+    (await isRateLimitedAsync(ip, { scope: "admin-login", max: 8, windowMs: 15 * 60_000, ...limits })) ||
+    (await isRateLimitedAsync(ip, { scope: "admin-login-burst", max: 3, windowMs: 60_000, ...limits }))
   ) {
-    return NextResponse.json({ ok: false, error: "Too many attempts. Try again later." }, { status: 429 });
+    return deny("Too many attempts. Try again later.", 429);
   }
 
-  let body: { code?: string };
+  let body: { code?: unknown; otp?: unknown };
   try {
-    body = (await req.json()) as { code?: string };
+    body = (await req.json()) as { code?: unknown; otp?: unknown };
   } catch {
-    return NextResponse.json({ ok: false, error: "Invalid JSON body." }, { status: 400 });
+    return deny("Invalid request.", 400);
   }
 
   const expected = resolveAdminAccessCode()?.trim();
-  const provided = typeof body.code === "string" ? body.code.trim() : "";
+  const provided = typeof body.code === "string" ? body.code.trim().slice(0, 256) : "";
 
   if (!expected) {
-    const isVercel = process.env.VERCEL === "1";
-    return NextResponse.json(
-      {
-        ok: false,
-        error: isVercel
-          ? "Admin login is not configured. Add ADMIN_ACCESS_CODE under Vercel → Project → Settings → Environment Variables, then redeploy."
-          : "Admin login is not configured (set ADMIN_ACCESS_CODE in .env.local).",
-      },
-      { status: 503 }
-    );
+    console.error("[admin-login] Owner login is not configured in this environment.");
+    return deny("Admin login is unavailable. Contact the site administrator.", 503);
   }
 
-  const ok = timingSafeMatch(provided, expected);
-  if (!ok) {
-    await new Promise((r) => setTimeout(r, 250 + Math.floor(Math.random() * 200)));
-    return NextResponse.json({ ok: false, error: "Invalid code." }, { status: 401 });
+  if (!timingSafeUtf8Equal(provided, expected)) {
+    await slowDown();
+    return deny("Invalid code.", 401);
   }
 
-  const sessionToken = createAdminSessionToken();
-  if (!sessionToken) {
-    return NextResponse.json(
-      { ok: false, error: "Admin session signing is not configured." },
-      { status: 503 }
-    );
-  }
-
-  const res = NextResponse.json(
-    { ok: true },
-    {
-      headers: {
-        "Cache-Control": "no-store, max-age=0",
-      },
+  let mfaVerified = false;
+  if (await adminMfaRequiredAtLogin()) {
+    const otp = typeof body.otp === "string" ? body.otp.trim().slice(0, 32) : "";
+    if (!otp) return deny("Enter the code from your authenticator app or a recovery code.", 401, { mfaRequired: true });
+    if (
+      (await isRateLimitedAsync(ip, { scope: "admin-login-mfa", max: 5, windowMs: 15 * 60_000, ...limits })) ||
+      !(await verifyAdminSecondFactor(otp))
+    ) {
+      await slowDown();
+      return deny("Invalid authenticator or recovery code.", 401, { mfaRequired: true });
     }
-  );
+    mfaVerified = true;
+  }
+
+  let sessionToken: string | null = null;
+  try {
+    sessionToken = await issueAdminSession({ mfaVerified });
+  } catch (error) {
+    console.error("[admin-login] Session could not be created.", error instanceof Error ? error.name : "error");
+  }
+  if (!sessionToken) {
+    return deny("Admin login is unavailable. Contact the site administrator.", 503);
+  }
+
+  const res = NextResponse.json({ ok: true }, { headers: NO_STORE });
   res.cookies.set(ADMIN_ACCESS_COOKIE, sessionToken, {
     httpOnly: true,
     sameSite: "lax",
-    secure: cookieSecure(req),
+    secure: adminCookieSecure(req),
     path: "/",
     maxAge: ADMIN_SESSION_MAX_AGE_SEC,
   });
@@ -96,7 +87,7 @@ export async function POST(req: Request) {
   try {
     await ensureAdminPlatformUser();
   } catch (error) {
-    console.error("[admin-login] ensureAdminPlatformUser failed:", error);
+    console.error("[admin-login] ensureAdminPlatformUser failed:", error instanceof Error ? error.name : "error");
   }
 
   return res;

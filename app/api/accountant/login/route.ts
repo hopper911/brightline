@@ -22,7 +22,7 @@ const BodySchema = z.object({
 
 export async function POST(req: Request) {
   const ip = getClientIp(req);
-  if (await isRateLimitedAsync(ip, { scope: "accountant-login", max: 8, windowMs: 15 * 60_000 })) {
+  if (await isRateLimitedAsync(ip, { scope: "accountant-login", max: 8, windowMs: 15 * 60_000, failClosed: true })) {
     return NextResponse.json(
       { ok: false, error: "Too many attempts. Try again later." },
       { status: 429 }

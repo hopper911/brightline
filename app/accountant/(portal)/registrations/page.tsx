@@ -22,7 +22,10 @@ export default async function AccountantRegistrationsPage() {
       include: {
         legalEntity: { select: { proposedName: true, verifiedLegalName: true } },
         brand: { select: { name: true } },
-        documents: { where: documentScopeWhere(scope), select: { id: true, title: true } },
+        documents: {
+          where: ctx.permissions.canDownloadDocuments ? documentScopeWhere(scope) : { id: { in: [] } },
+          select: { id: true, title: true },
+        },
       },
     }),
     prisma.formationChecklistItem.findMany({

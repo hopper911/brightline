@@ -34,15 +34,14 @@ export async function loadAccountantScope(ctx: AccountantPortalContext): Promise
   const entityIds = [...new Set(grants.map((g) => g.legalEntityId).filter((v): v is string => Boolean(v)))];
   const brandIds = [...new Set(grants.map((g) => g.brandId).filter((v): v is string => Boolean(v)))];
   if (grants.length === 0) {
-    // Accounts created before entity grants existed keep access to legacy,
-    // unassigned finance records only. Entity-assigned records stay hidden.
+    // No grant means no records. Unassigned records require an explicit grant.
     return {
       kind: "accountant",
       accountantId: ctx.accountantAccess.id,
       unrestricted: false,
       entityIds: [],
       brandIds: [],
-      includeUnassigned: true,
+      includeUnassigned: false,
       hasGrants: false,
     };
   }

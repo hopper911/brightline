@@ -54,10 +54,8 @@ const nextConfig: NextConfig = {
   env: {
     NEXT_PUBLIC_R2_PUBLIC_URL: r2PublicBase,
   },
-  // TODO: set to false after `npx tsc --noEmit` passes (Prisma/media fields, motion+HomeHero,
-  // SEO pillar pages, homepage featured displayKey, empty route modules, client gallery params).
   typescript: {
-    ignoreBuildErrors: true,
+    ignoreBuildErrors: false,
   },
   images: {
     // Uploaded portfolio/media assets are already converted to right-sized WebP

@@ -1,11 +1,23 @@
-import type { AccountingLedgerAdjustment, StudioExpense, StudioPayment } from "@prisma/client";
+import type { AccountingLedgerAdjustment, AccountingTransaction, StudioExpense, StudioPayment } from "@prisma/client";
 import type { PaymentType, StudioPaymentStatus } from "@prisma/client";
 
-export type LedgerEntryType = "INCOME" | "EXPENSE" | "REFUND" | "ADJUSTMENT" | "TRANSFER";
+export type LedgerEntryType =
+  | "INCOME"
+  | "EXPENSE"
+  | "REFUND"
+  | "ADJUSTMENT"
+  | "TRANSFER"
+  | "OWNER_CONTRIBUTION"
+  | "OWNER_DISTRIBUTION"
+  | "LOAN_PAYMENT"
+  | "EQUIPMENT_PURCHASE"
+  | "STARTUP_EXPENSE"
+  | "REIMBURSEMENT"
+  | "PAYMENT_PROCESSING_FEE";
 
 export type UnifiedLedgerRow = {
   id: string;
-  source: "payment" | "expense" | "adjustment";
+  source: "payment" | "expense" | "adjustment" | "transaction";
   transactionDate: Date;
   ledgerType: LedgerEntryType;
   category: string;
@@ -58,6 +70,35 @@ export function expenseToRow(
     amount: e.amount.mul(-1).toString(),
     clientName,
     projectTitle: e.project?.title ?? null,
+    invoiceNumber: null,
+  };
+}
+
+const OUTFLOW_TYPES = new Set([
+  "EXPENSE",
+  "EQUIPMENT_PURCHASE",
+  "STARTUP_EXPENSE",
+  "PAYMENT_PROCESSING_FEE",
+  "OWNER_DISTRIBUTION",
+  "LOAN_PAYMENT",
+  "REFUND",
+]);
+
+export function accountingTransactionToRow(
+  t: AccountingTransaction & { category: { name: string } | null }
+): UnifiedLedgerRow {
+  const amount = OUTFLOW_TYPES.has(t.type) ? t.amount.abs().negated() : t.amount;
+  const linked = t.countsTowardTotals ? "" : " (linked record, excluded from totals)";
+  return {
+    id: `txn-${t.id}`,
+    source: "transaction",
+    transactionDate: t.transactionDate,
+    ledgerType: t.type,
+    category: t.category?.name ?? "Uncategorized",
+    description: `${t.counterparty ?? t.businessPurpose ?? t.type}${linked}`,
+    amount: amount.toString(),
+    clientName: null,
+    projectTitle: null,
     invoiceNumber: null,
   };
 }

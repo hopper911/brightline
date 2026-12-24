@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { loadAccountantScope, scopeWhere } from "@/lib/business-accounting/access";
 import { getAccountantPortalContext } from "@/lib/accountant/auth";
 import { prisma } from "@/lib/prisma";
 import { ExportDownloadLink } from "../export-download-link";
@@ -19,6 +20,7 @@ export default async function AccountantPaymentsPage() {
   if (!ctx.permissions.canViewPayments) redirect("/accountant");
 
   const payments = await prisma.studioPayment.findMany({
+    where: scopeWhere(await loadAccountantScope(ctx), "businessBrandId") as never,
     orderBy: { date: "desc" },
     take: 100,
     select: {

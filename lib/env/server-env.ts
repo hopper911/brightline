@@ -36,6 +36,10 @@ export const REQUIRED_PRODUCTION: EnvVarSpec[] = [
   { name: "R2_PUBLIC_URL", category: "required_production", description: "Public media base URL" },
   { name: "NEXT_PUBLIC_R2_PUBLIC_URL", category: "public_next_public", description: "Client-side R2 URL" },
   { name: "NEXT_PUBLIC_SITE_URL", category: "public_next_public", description: "Canonical site URL" },
+  { name: "ACCOUNTANT_SESSION_SECRET", category: "required_production", description: "Accountant session signing" },
+  { name: "ACCOUNTING_R2_BUCKET", category: "required_production", description: "Private accounting R2 bucket" },
+  { name: "ACCOUNTING_R2_ACCESS_KEY_ID", category: "required_production", description: "Private accounting R2 access key" },
+  { name: "ACCOUNTING_R2_SECRET_ACCESS_KEY", category: "required_production", description: "Private accounting R2 secret" },
 ];
 
 /** Platform strangler flags — optional; unset preserves legacy behavior. */

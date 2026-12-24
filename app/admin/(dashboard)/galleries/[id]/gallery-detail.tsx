@@ -851,12 +851,12 @@ export default function GalleryDetail({ initialGallery }: { initialGallery: Gall
           <button type="button" className="btn btn-ghost" onClick={() => void copyClientPortalLink()}>
             Copy client portal link
           </button>
-          <a
-            href={`/client`}
+          <Link
+            href="/client"
             className="btn btn-ghost"
           >
             Open client access
-          </a>
+          </Link>
         </div>
       </div>
 

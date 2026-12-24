@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { loadAccountantScope, scopeWhere } from "@/lib/business-accounting/access";
 import { redirect } from "next/navigation";
 import { getAccountantPortalContext } from "@/lib/accountant/auth";
 import { invoiceStatusLabel } from "@/lib/accountant/invoice-status";
@@ -21,6 +22,7 @@ export default async function AccountantInvoicesPage() {
   if (!ctx.permissions.canViewInvoices) redirect("/accountant");
 
   const invoices = await prisma.studioInvoice.findMany({
+    where: scopeWhere(await loadAccountantScope(ctx), "businessBrandId") as never,
     orderBy: { issuedAt: "desc" },
     take: 80,
     select: {

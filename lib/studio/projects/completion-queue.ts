@@ -91,9 +91,7 @@ function assignQueueSections(input: {
   if (
     !input.published &&
     input.complete &&
-    (input.lifecycle === "MEDIA_READY" || input.lifecycle === "CONTENT_READY") &&
-    input.lifecycle !== "IN_REVIEW" &&
-    input.lifecycle !== "APPROVED"
+    (input.lifecycle === "MEDIA_READY" || input.lifecycle === "CONTENT_READY")
   ) {
     sections.push("ready-for-review");
   }
@@ -117,6 +115,8 @@ export async function buildCompletionQueueItem(
     priority?: ProjectWorkflowPriority;
     publishFailedAt?: string | null;
     publishFailedReason?: string | null;
+    verificationFailed?: boolean;
+    verificationWarning?: boolean;
   } | null,
   permissions: PlatformPermission[],
   legacyAdmin: boolean

@@ -27,6 +27,7 @@ dotenv.config({ path: join(root, ".env.development.local"), override: true });
 /** Known production Neon compute (brightline project, branch name "production"). */
 const PRODUCTION_ENDPOINT_IDS = Object.freeze([
   "ep-icy-field-ahhobt3q",
+  "ep-gentle-surf-axdeb8ho",
 ]);
 
 const PRODUCTION_BRANCH_HINTS = Object.freeze([

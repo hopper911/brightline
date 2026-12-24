@@ -2,7 +2,7 @@
 
 ## Recommendation
 
-**NO-GO for production** until the owner authorizes the two migrations and one deployment.
+**Released to production on December 24, 2026, after owner authorization.** Deployment `dpl_7Yg5qBeJdiHjuHCyPUKazKLDkeuY`. Previous deployment `dpl_2Tr8rVuKRRe8LzdzHjh7EKxu96Ts` remains the rollback target. Recovery branch `br-mute-wind-ahngu9fv` was kept. A Neon snapshot `pre-security-stabilization-20261224` was taken immediately before the migrations.
 
 The branch is ready for review. It is not merged. Draft PR #8 was not merged.
 

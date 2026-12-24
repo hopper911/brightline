@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { assertPermission, auditAccountantAction, getAccountantPortalContextFromRequest } from "@/lib/accountant/auth";
 import { prisma } from "@/lib/prisma";
+import { loadAccountantScope, scopeWhere } from "@/lib/business-accounting/access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,8 +17,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   }
 
   const { id } = await ctx.params;
-  const inv = await prisma.studioInvoice.findUnique({
-    where: { id },
+  const inv = await prisma.studioInvoice.findFirst({
+    where: { AND: [{ id }, scopeWhere(await loadAccountantScope(portal), "businessBrandId") as never] },
     select: {
       id: true,
       invoiceNumber: true,

@@ -5,7 +5,7 @@
  *   npx tsx --env-file=.env.local scripts/execute-prod-mirotech-reorg.ts --execute --yes
  */
 
-import { createAdminSessionToken } from "@/lib/admin-session";
+import { adminLoginCookie } from "./lib/admin-login-cookie";
 
 const BASE = "https://brightlinephotography.com";
 const BATCH = 30;
@@ -19,13 +19,12 @@ function parseArgs() {
 }
 
 async function api(path: string, body?: unknown) {
-  const t = createAdminSessionToken();
-  if (!t) throw new Error("Could not mint admin session (ADMIN_SESSION_SECRET)");
+  const cookie = await adminLoginCookie(BASE);
   const res = await fetch(`${BASE}${path}`, {
     method: "POST",
     credentials: "include",
     headers: {
-      Cookie: `admin_access=${t}`,
+      Cookie: cookie,
       "Content-Type": "application/json",
     },
     body: body ? JSON.stringify(body) : undefined,

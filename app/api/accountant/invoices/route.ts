@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { loadAccountantScope, scopeWhere } from "@/lib/business-accounting/access";
 import { Prisma, StudioInvoiceStatus } from "@prisma/client";
 import { z } from "zod";
 import { assertPermission, getAccountantPortalContextFromRequest } from "@/lib/accountant/auth";
@@ -55,9 +56,12 @@ export async function GET(req: Request) {
     ];
   }
 
+  const scopeFilter = scopeWhere(await loadAccountantScope(ctx), "businessBrandId");
+  const scopedWhere = { AND: [where, scopeFilter as never] };
+
   const [invoices, total] = await prisma.$transaction([
     prisma.studioInvoice.findMany({
-      where,
+      where: scopedWhere,
       orderBy: { issuedAt: "desc" },
       take: q.data.take,
       skip: q.data.skip,
@@ -79,7 +83,7 @@ export async function GET(req: Request) {
         pdfStorageKey: true,
       },
     }),
-    prisma.studioInvoice.count({ where }),
+    prisma.studioInvoice.count({ where: scopedWhere }),
   ]);
 
   return NextResponse.json({ ok: true, invoices, total, hasMore: q.data.skip + invoices.length < total });

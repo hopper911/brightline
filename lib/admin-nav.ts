@@ -114,6 +114,12 @@ export const DEFAULT_ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     items: [
       { id: "mirotech_hub", label: "Mirotech hub", href: "/admin/mirotech", visible: true },
       {
+        id: "mirotech_editorial",
+        label: "Editorial OS",
+        href: "https://mirotech.solutions/admin/editorial",
+        visible: true,
+      },
+      {
         id: "mirotech_dashboard",
         label: "Dashboard",
         href: "/api/admin/mirotech/handoff?next=/admin",
@@ -156,6 +162,7 @@ export const DEFAULT_ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     label: "Insight",
     items: [
       { id: "business", label: "Business", href: "/admin/business", visible: true },
+      { id: "accounting_compliance", label: "Accounting & Compliance", href: "/admin/accounting", visible: true },
       { id: "analytics", label: "Analytics", href: "/admin/analytics", visible: true },
       { id: "settings", label: "Settings", href: "/admin/settings", visible: true },
       { id: "sidebar", label: "Admin sidebar", href: "/admin/navigation", visible: true },

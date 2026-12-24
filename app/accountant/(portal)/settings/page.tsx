@@ -1,6 +1,9 @@
 import { redirect } from "next/navigation";
 import { getAccountantPortalContext } from "@/lib/accountant/auth";
 import type { AccountantPermission } from "@prisma/client";
+import { confirmTotpAction, disableTotpAction, startTotpAction } from "@/lib/business-accounting/actions";
+import { decryptTotpSecret, totpUri } from "@/lib/business-accounting/totp";
+import { buttonClass, Flash, inputClass } from "@/components/business-accounting/ui";
 
 export const dynamic = "force-dynamic";
 
@@ -28,9 +31,16 @@ const LABELS: Record<keyof Omit<AccountantPermission, "id" | "accountantAccessId
   canEditExpenses: "Edit expenses",
 };
 
-export default async function AccountantSettingsPage() {
+export default async function AccountantSettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const ctx = await getAccountantPortalContext();
   if (!ctx) redirect("/accountant/login");
+  const sp = await searchParams;
+  const pendingSecret =
+    ctx.kind === "accountant" && !ctx.accountantAccess.totpEnabled ? decryptTotpSecret(ctx.accountantAccess.totpSecret) : null;
 
   const map = ctx.permissions;
   const syntheticOwner = ctx.kind === "owner";
@@ -58,9 +68,44 @@ export default async function AccountantSettingsPage() {
         </dl>
         <p className="mt-4 text-xs text-white/45">
           Password changes are issued by an operator via{" "}
-          <code className="text-white/55">POST /api/admin/accountant-access</code>.
+          <code className="text-white/55">POST /api/admin/accountant-access</code> when accountant access is enabled.
         </p>
       </section>
+
+      {ctx.kind === "accountant" ? (
+        <section className="rounded-2xl border border-white/10 bg-white/5 p-6">
+          <h2 className="font-display text-xl text-white">Multi-factor authentication</h2>
+          <Flash searchParams={sp} />
+          {ctx.accountantAccess.totpEnabled ? (
+            <form action={disableTotpAction} className="mt-4 flex flex-wrap items-end gap-3">
+              <p className="w-full text-sm text-emerald-200">Authenticator codes are required when you sign in.</p>
+              <label className="text-xs uppercase tracking-wider text-white/60">
+                Current authenticator code
+                <input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" required className={inputClass} />
+              </label>
+              <button type="submit" className={buttonClass}>Disable</button>
+            </form>
+          ) : pendingSecret ? (
+            <div className="mt-4 space-y-4">
+              <p className="text-sm text-white/70">Add this setup key to your authenticator app, then enter the 6-digit code it shows.</p>
+              <p className="break-all rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-mono text-sm text-white">{pendingSecret}</p>
+              <p className="break-all text-xs text-white/45">{totpUri(pendingSecret, ctx.accountantAccess.email)}</p>
+              <form action={confirmTotpAction} className="flex flex-wrap items-end gap-3">
+                <label className="text-xs uppercase tracking-wider text-white/60">
+                  Authenticator code
+                  <input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" required className={inputClass} />
+                </label>
+                <button type="submit" className={buttonClass}>Enable</button>
+              </form>
+            </div>
+          ) : (
+            <form action={startTotpAction} className="mt-4">
+              <p className="mb-3 text-sm text-white/60">Require a code from an authenticator app in addition to your password.</p>
+              <button type="submit" className={buttonClass}>Set up authenticator</button>
+            </form>
+          )}
+        </section>
+      ) : null}
 
       <section className="rounded-2xl border border-white/10 bg-white/5 p-6">
         <h2 className="font-display text-xl text-white">Permissions</h2>

@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
  * Requires an existing Brightline admin session; opens Mirotech dashboard without re-entering a code.
  */
 export async function GET(req: Request) {
-  if (!hasAdminAccessFromRequest(req)) {
+  if (!(await hasAdminAccessFromRequest(req))) {
     return NextResponse.redirect(new URL("/admin/login", req.url), 302);
   }
 

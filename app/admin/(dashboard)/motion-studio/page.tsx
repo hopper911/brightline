@@ -84,13 +84,18 @@ export default function MotionStudioAdminPage() {
         </div>
         <p className="mt-5 text-xs text-white/50">
           For a new video, start the editor, choose the BRIGHTLINE brand, and drop in your photos and clips. You can
-          also double-click tools/motion-studio/Motion Studio.command.
+          also double-click tools/motion-studio/Motion Studio.command. Add an OpenAI key in the editor&apos;s AI
+          settings to analyze media and generate videos automatically.
         </p>
       </section>
 
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <section className={card}>
           <h2 className="font-display text-lg text-white">Templates and output</h2>
+          <p className="mt-4 text-sm text-white">Luxury Showcase</p>
+          <p className="mt-1 text-sm text-white/55">
+            Full-bleed opener, split layout, pairing, collection grid, detail close-up, feature callouts, statement and brand close.
+          </p>
           <p className="mt-4 text-sm text-white">Luxury Product Advertisement</p>
           <p className="mt-1 text-sm text-white/55">
             Cinematic reveal, editorial typography, macro detail, hero shot and brand close.

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { assertPermission, getAccountantPortalContextFromRequest } from "@/lib/accountant/auth";
 import { prisma } from "@/lib/prisma";
+import { loadAccountantScope, scopeWhere } from "@/lib/business-accounting/access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,8 +28,13 @@ export async function GET(req: Request) {
     return NextResponse.json({ ok: false, error: "Invalid query." }, { status: 400 });
   }
 
+  const scopeFilter = scopeWhere(await loadAccountantScope(ctx), "businessBrandId");
+  const scopedWhere = {
+    AND: [scopeFilter, { OR: [{ studioExpenseId: null }, { studioExpense: scopeFilter }] }],
+  } as never;
   const [receipts, total] = await prisma.$transaction([
     prisma.accountingReceipt.findMany({
+      where: scopedWhere,
       orderBy: { createdAt: "desc" },
       take: q.data.take,
       skip: q.data.skip,
@@ -42,7 +48,7 @@ export async function GET(req: Request) {
         studioExpenseId: true,
       },
     }),
-    prisma.accountingReceipt.count(),
+    prisma.accountingReceipt.count({ where: scopedWhere }),
   ]);
 
   return NextResponse.json({ ok: true, receipts, total, hasMore: q.data.skip + receipts.length < total });

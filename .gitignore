@@ -22,6 +22,9 @@ test-exports
 # Studio OS Day 6 local asset storage (synthetic / dev ingest)
 .studio-os-local-storage/
 
+# Business accounting local private storage (development only)
+.business-accounting-storage/
+
 # Backup/duplicate artifacts
 brightline-backup-*
 * 2.*

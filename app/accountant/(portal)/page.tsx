@@ -4,6 +4,7 @@ import { StudioInvoiceStatus } from "@prisma/client";
 import { getAccountantPortalContext } from "@/lib/accountant/auth";
 import { prisma } from "@/lib/prisma";
 import { getFinanceOverview } from "@/lib/studio/finance";
+import { loadAccountantScope, scopeWhere } from "@/lib/business-accounting/access";
 import { ExportDownloadLink } from "./export-download-link";
 
 export const dynamic = "force-dynamic";
@@ -20,27 +21,64 @@ export default async function AccountantDashboardPage() {
   const ctx = await getAccountantPortalContext();
   if (!ctx) redirect("/accountant/login");
 
-  const [overview, invoiceGroups, openAgg, overdueCount, recentReceipts] = await Promise.all([
-    getFinanceOverview(),
+  const scope = await loadAccountantScope(ctx);
+  const invoiceScope = scopeWhere(scope, "businessBrandId") as never;
+  const receiptScope = {
+    AND: [
+      scopeWhere(scope, "businessBrandId"),
+      { OR: [{ studioExpenseId: null }, { studioExpense: scopeWhere(scope, "businessBrandId") }] },
+    ],
+  } as never;
+  const assignedEntityIds = scope.brandIds.length
+    ? (
+        await prisma.businessBrandAssignment.findMany({
+          where: { brandId: { in: scope.brandIds }, effectiveTo: null },
+          select: { legalEntityId: true },
+        })
+      ).map((a) => a.legalEntityId)
+    : [];
+  const visibleEntityIds = [...new Set([...scope.entityIds, ...assignedEntityIds])];
+  const [overview, invoiceGroups, openAgg, overdueCount, recentReceipts, visibleEntities, visibleBrands] = await Promise.all([
+    getFinanceOverview(null, {
+      recordScope: scopeWhere(scope, "businessBrandId"),
+      includeProjects: scope.unrestricted || (scope.includeUnassigned && ctx.permissions.canViewProjectFinancials),
+    }),
     prisma.studioInvoice.groupBy({
       by: ["status"],
+      where: invoiceScope,
       _count: { _all: true },
     }),
     prisma.studioInvoice.aggregate({
       where: {
-        balanceRemaining: { gt: 0 },
-        status: { notIn: [StudioInvoiceStatus.VOID, StudioInvoiceStatus.CANCELED] },
+        AND: [
+          invoiceScope,
+          {
+            balanceRemaining: { gt: 0 },
+            status: { notIn: [StudioInvoiceStatus.VOID, StudioInvoiceStatus.CANCELED] },
+          },
+        ],
       },
       _count: true,
       _sum: { balanceRemaining: true },
     }),
     prisma.studioInvoice.count({
-      where: { status: StudioInvoiceStatus.OVERDUE },
+      where: { AND: [invoiceScope, { status: StudioInvoiceStatus.OVERDUE }] },
     }),
     prisma.accountingReceipt.findMany({
+      where: receiptScope,
       orderBy: { createdAt: "desc" },
       take: 6,
       select: { id: true, fileName: true, r2Key: true, createdAt: true },
+    }),
+    prisma.legalEntity.findMany({
+      where: scope.unrestricted ? {} : { id: { in: visibleEntityIds } },
+      select: { id: true, proposedName: true, verifiedLegalName: true, formationStatus: true },
+      orderBy: { proposedName: "asc" },
+    }),
+    prisma.businessBrand.findMany({
+      where: scope.unrestricted ? {} : scope.brandIds.length ? { id: { in: scope.brandIds } } : { assignments: { some: { legalEntityId: { in: visibleEntityIds }, effectiveTo: null } } },
+      select: { id: true, name: true },
+      orderBy: { name: "asc" },
     }),
   ]);
 
@@ -58,6 +96,37 @@ export default async function AccountantDashboardPage() {
         </p>
       </header>
 
+      <section className="rounded-2xl border border-white/10 bg-white/5 p-6" aria-labelledby="authorized-businesses">
+        <h2 id="authorized-businesses" className="font-display text-xl text-white">Authorized businesses</h2>
+        {visibleEntities.length === 0 && visibleBrands.length === 0 ? (
+          <p className="mt-3 text-sm text-white/55">No business entities or brands are assigned to this account.</p>
+        ) : (
+          <div className="mt-3 grid gap-4 text-sm text-white/75 sm:grid-cols-2">
+            <div>
+              <p className="text-xs uppercase tracking-wider text-white/45">Legal entities</p>
+              <ul className="mt-2 space-y-1">
+                {visibleEntities.length === 0 ? <li>None assigned</li> : null}
+                {visibleEntities.map((entity) => (
+                  <li key={entity.id}>
+                    {entity.verifiedLegalName ?? `${entity.proposedName} (proposed)`}
+                    <span className="ml-2 text-xs text-white/45">{entity.formationStatus.replaceAll("_", " ").toLowerCase()}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <p className="text-xs uppercase tracking-wider text-white/45">Brands</p>
+              <ul className="mt-2 space-y-1">
+                {visibleBrands.length === 0 ? <li>None assigned</li> : null}
+                {visibleBrands.map((brand) => (
+                  <li key={brand.id}>{brand.name}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
+      </section>
+
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
           <p className="text-xs uppercase tracking-wider text-white/45">Open invoice balance</p>
@@ -69,7 +138,7 @@ export default async function AccountantDashboardPage() {
         <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
           <p className="text-xs uppercase tracking-wider text-white/45">Overdue</p>
           <p className="mt-2 font-display text-2xl text-white">{overdueCount}</p>
-          <p className="mt-1 text-xs text-white/45">StudioInvoiceStatus.OVERDUE</p>
+          <p className="mt-1 text-xs text-white/45">Invoices past their due date</p>
         </div>
         <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
           <p className="text-xs uppercase tracking-wider text-white/45">Outstanding (projects)</p>

@@ -57,6 +57,7 @@ describe("blog publish standards", () => {
       editorialSections: [
         {
           id: "es1",
+          kind: "text",
           heading: "Introduction",
           guidance: "Internal only",
           body: "Enough editorial body copy in a section to clear the forty character story requirement.",
@@ -82,6 +83,7 @@ describe("blog publish standards", () => {
       editorialSections: [
         {
           id: "es1",
+          kind: "image",
           heading: "Gallery",
           guidance: "Internal",
           body: "",

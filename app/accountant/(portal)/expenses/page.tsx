@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { loadAccountantScope, scopeWhere } from "@/lib/business-accounting/access";
 import { getAccountantPortalContext } from "@/lib/accountant/auth";
 import { ExpenseCreateForm } from "@/components/accountant/ExpenseCreateForm";
 import { prisma } from "@/lib/prisma";
@@ -20,6 +21,7 @@ export default async function AccountantExpensesPage() {
   if (!ctx.permissions.canViewExpenses) redirect("/accountant");
 
   const expenses = await prisma.studioExpense.findMany({
+    where: scopeWhere(await loadAccountantScope(ctx), "businessBrandId") as never,
     orderBy: { date: "desc" },
     take: 100,
     select: {

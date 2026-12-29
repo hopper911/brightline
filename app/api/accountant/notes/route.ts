@@ -7,6 +7,7 @@ import {
   getAccountantPortalContextFromRequest,
 } from "@/lib/accountant/auth";
 import { prisma } from "@/lib/prisma";
+import { loadAccountantScope, scopeAllowsRecord } from "@/lib/business-accounting/access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -39,6 +40,34 @@ const QuerySchema = z.object({
   take: z.coerce.number().min(1).max(100).default(50),
 });
 
+type NoteTarget = {
+  studioInvoiceId?: string;
+  studioExpenseId?: string;
+  studioPaymentId?: string;
+  studioProjectId?: string;
+  studioClientId?: string;
+  ledgerAdjustmentId?: string;
+};
+
+async function noteTargetAllowed(
+  ctx: NonNullable<Awaited<ReturnType<typeof getAccountantPortalContextFromRequest>>>,
+  target: NoteTarget
+): Promise<boolean> {
+  const scope = await loadAccountantScope(ctx);
+  if (scope.unrestricted) return true;
+  const select = { legalEntityId: true, businessBrandId: true } as const;
+  let record: { legalEntityId: string | null; businessBrandId: string | null } | null = null;
+  if (target.studioInvoiceId) record = await prisma.studioInvoice.findUnique({ where: { id: target.studioInvoiceId }, select });
+  else if (target.studioExpenseId) record = await prisma.studioExpense.findUnique({ where: { id: target.studioExpenseId }, select });
+  else if (target.studioPaymentId) record = await prisma.studioPayment.findUnique({ where: { id: target.studioPaymentId }, select });
+  else if (target.ledgerAdjustmentId) {
+    record = await prisma.accountingLedgerAdjustment.findUnique({ where: { id: target.ledgerAdjustmentId }, select });
+  } else if (target.studioProjectId || target.studioClientId) {
+    return scope.includeUnassigned;
+  }
+  return Boolean(record && scopeAllowsRecord(scope, record));
+}
+
 export async function GET(req: Request) {
   const ctx = await getAccountantPortalContextFromRequest(req);
   if (!ctx) return NextResponse.json({ ok: false, error: "Unauthorized." }, { status: 401 });
@@ -61,6 +90,10 @@ export async function GET(req: Request) {
   } catch (e: unknown) {
     const st = typeof e === "object" && e && "status" in e ? (e as { status: number }).status : 403;
     return NextResponse.json({ ok: false, error: "Forbidden." }, { status: st });
+  }
+
+  if (!(await noteTargetAllowed(ctx, q.data))) {
+    return NextResponse.json({ ok: false, error: "Not found." }, { status: 404 });
   }
 
   const where: Prisma.AccountingNoteWhereInput = {};
@@ -107,6 +140,10 @@ export async function POST(req: Request) {
   const parsed = PostBody.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ ok: false, error: "Invalid body." }, { status: 400 });
+  }
+
+  if (!(await noteTargetAllowed(ctx, parsed.data))) {
+    return NextResponse.json({ ok: false, error: "Not found." }, { status: 404 });
   }
 
   const authorType =

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { loadAccountantScope } from "@/lib/business-accounting/access";
 import { z } from "zod";
 import {
   assertPermission,
@@ -9,7 +10,7 @@ import { rowsToCsv } from "@/lib/accountant/csv";
 import { loadUnifiedLedger } from "@/lib/accountant/ledger-query";
 import { buildDocumentKey } from "@/lib/accountant/r2-keys";
 import { prisma } from "@/lib/prisma";
-import { putObjectBuffer } from "@/lib/storage-r2";
+import { putPrivateObject } from "@/lib/business-accounting/storage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -58,7 +59,7 @@ export async function POST(req: Request) {
     if (!Number.isNaN(d.getTime())) to = d;
   }
 
-  const rows = await loadUnifiedLedger(prisma, { from, to });
+  const rows = await loadUnifiedLedger(prisma, { from, to }, await loadAccountantScope(ctx));
   const csv = rowsToCsv(
     ["date", "source", "ledgerType", "category", "description", "amount", "client", "project", "invoiceNumber"],
     rows.map((r) => [
@@ -85,7 +86,7 @@ export async function POST(req: Request) {
     const { key } = buildDocumentKey(`${title.replace(/[^a-zA-Z0-9._-]+/g, "_")}.csv`);
     const buf = Buffer.from(csv, "utf8");
     try {
-      await putObjectBuffer({ key, body: buf, contentType: "text/csv", access: "private" });
+      await putPrivateObject(key, buf, "text/csv");
     } catch {
       return NextResponse.json({ ok: false, error: "Storage upload failed." }, { status: 500 });
     }

@@ -12,6 +12,8 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
+const EDITORIAL_OS_URL = "https://mirotech.solutions/admin/editorial";
+
 const LINKS: Array<{ label: string; description: string; next: string }> = [
   {
     label: "Dashboard",
@@ -63,6 +65,17 @@ export default function MirotechAdminHubPage() {
       ) : null}
 
       <div className="mt-8 grid gap-3">
+        <a
+          href={EDITORIAL_OS_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="block rounded-xl border border-sky-400/30 bg-sky-500/10 px-5 py-4 transition hover:border-sky-300/50 hover:bg-sky-500/15"
+        >
+          <p className="text-base text-white">Editorial OS</p>
+          <p className="mt-1 text-sm text-white/55">
+            Manage MiroTech journal articles, AI-assisted content generation, editorial workflows, and publishing.
+          </p>
+        </a>
         {LINKS.map((item) => (
           <a
             key={item.next}

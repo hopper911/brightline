@@ -1,27 +1,47 @@
+import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import type { NextRequest } from "next/server";
-import {
-  ADMIN_ACCESS_COOKIE,
-  adminAccessCookieValueMatches,
-  parseAdminAccessCookieHeader,
-} from "@/lib/admin-cookie";
+import { ADMIN_ACCESS_COOKIE, adminAccessCookieValues, normalizeAdminCookieValue } from "@/lib/admin-cookie";
+import { validateAdminSessionToken } from "@/lib/admin-session-store";
 
-/**
- * Read admin cookie from the incoming Request (Route Handlers). Prefer this over
- * `cookies()` from `next/headers` in handlers — matches proxy.ts and avoids cases
- * where the async cookies store does not reflect the request.
- */
-export function hasAdminAccessFromRequest(req: Request): boolean {
+async function anyValidSession(values: Array<string | null | undefined>): Promise<boolean> {
+  for (const value of values) {
+    if (value && (await validateAdminSessionToken(value))) return true;
+  }
+  return false;
+}
+
+/** The owner session cookie value from a request, if one is present. */
+export function adminSessionTokenFromRequest(req: Request): string | null {
   try {
     const nx = req as NextRequest;
     if (nx.cookies && typeof nx.cookies.get === "function") {
       const raw = nx.cookies.get(ADMIN_ACCESS_COOKIE)?.value;
-      if (raw != null && adminAccessCookieValueMatches(raw)) return true;
+      if (raw) return normalizeAdminCookieValue(raw);
     }
   } catch {
     // fall through to header parse
   }
-  return parseAdminAccessCookieHeader(req.headers.get("cookie"));
+  return adminAccessCookieValues(req.headers.get("cookie"))[0] ?? null;
+}
+
+/**
+ * Read admin cookie from the incoming Request (Route Handlers) and validate the
+ * server-side session. Matches proxy.ts cookie parsing.
+ */
+export async function hasAdminAccessFromRequest(req: Request): Promise<boolean> {
+  const values: string[] = [];
+  try {
+    const nx = req as NextRequest;
+    if (nx.cookies && typeof nx.cookies.get === "function") {
+      const raw = nx.cookies.get(ADMIN_ACCESS_COOKIE)?.value;
+      if (raw) values.push(normalizeAdminCookieValue(raw));
+    }
+  } catch {
+    // fall through to header parse
+  }
+  values.push(...adminAccessCookieValues(req.headers.get("cookie")));
+  return anyValidSession([...new Set(values)]);
 }
 
 /**
@@ -30,7 +50,7 @@ export function hasAdminAccessFromRequest(req: Request): boolean {
  * one API is inconsistent on some hosts.
  */
 export async function authorizeAdminRequest(req: Request): Promise<boolean> {
-  if (hasAdminAccessFromRequest(req)) return true;
+  if (await hasAdminAccessFromRequest(req)) return true;
   return hasAdminAccess();
 }
 
@@ -39,12 +59,22 @@ export async function getAdminSession() {
   return hasAccess ? { user: { isAdmin: true } } : null;
 }
 
-export async function hasAdminAccess() {
+/** Owner session cookie value for the current server request, if present. */
+export async function currentAdminSessionToken(): Promise<string | null> {
+  const jar = await cookies();
+  const raw = jar.get(ADMIN_ACCESS_COOKIE)?.value;
+  if (raw) return normalizeAdminCookieValue(raw);
   const h = await headers();
-  if (parseAdminAccessCookieHeader(h.get("cookie"))) return true;
+  return adminAccessCookieValues(h.get("cookie"))[0] ?? null;
+}
+
+/** Server components, layouts, and server actions. Memoized per render. */
+export const hasAdminAccess = cache(async (): Promise<boolean> => {
+  const h = await headers();
   const jar = await cookies();
   const jarVal = jar.get(ADMIN_ACCESS_COOKIE)?.value;
-  return jarVal != null && adminAccessCookieValueMatches(jarVal);
-}
+  const values = [...adminAccessCookieValues(h.get("cookie")), ...(jarVal ? [normalizeAdminCookieValue(jarVal)] : [])];
+  return anyValidSession([...new Set(values)]);
+});
 
 export { adminCookieIndicatesAccess } from "@/lib/admin-cookie";

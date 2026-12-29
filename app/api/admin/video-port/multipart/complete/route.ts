@@ -129,7 +129,7 @@ export async function POST(req: Request) {
     const started = await createMultipartUpload({ key: videoKey, contentType });
     const uploaded: Array<{ etag: string; partNumber: number }> = [];
     let partNumber = 1;
-    let buffer = Buffer.alloc(0);
+    let buffer: Buffer = Buffer.alloc(0);
 
     const emit = async (slice: Buffer) => {
       const part = await uploadMultipartPart({

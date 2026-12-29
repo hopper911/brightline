@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { loadAccountantScope } from "@/lib/business-accounting/access";
 import { getAccountantPortalContext } from "@/lib/accountant/auth";
 import { loadUnifiedLedger } from "@/lib/accountant/ledger-query";
 import { prisma } from "@/lib/prisma";
@@ -17,7 +18,7 @@ export default async function AccountantTransactionsPage() {
   if (!ctx) redirect("/accountant/login");
   if (!ctx.permissions.canViewTransactions) redirect("/accountant");
 
-  const rows = await loadUnifiedLedger(prisma, {});
+  const rows = await loadUnifiedLedger(prisma, {}, await loadAccountantScope(ctx));
 
   return (
     <div className="space-y-6">

@@ -11,6 +11,10 @@ const NAV: Array<{ href: string; label: string; perm?: PermissionKey }> = [
   { href: "/accountant/receipts", label: "Receipts", perm: "canUploadReceipts" },
   { href: "/accountant/reports", label: "Reports", perm: "canExportReports" },
   { href: "/accountant/documents", label: "Documents", perm: "canDownloadDocuments" },
+  { href: "/accountant/registrations", label: "Registrations" },
+  { href: "/accountant/taxes", label: "Tax years" },
+  { href: "/accountant/requests", label: "Requests" },
+  { href: "/accountant/packages", label: "Packages", perm: "canExportReports" },
   { href: "/accountant/settings", label: "Settings" },
 ];
 

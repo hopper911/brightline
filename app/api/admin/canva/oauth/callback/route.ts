@@ -21,7 +21,7 @@ export async function GET(req: Request) {
   const blogUrl = `${origin}/admin/blog`;
   const loginUrl = `${origin}/admin/login?next=${encodeURIComponent("/admin/blog")}`;
 
-  if (!hasAdminAccessFromRequest(req)) {
+  if (!(await hasAdminAccessFromRequest(req))) {
     return NextResponse.redirect(loginUrl);
   }
 

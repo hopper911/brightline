@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 type EnvStatus = Record<string, boolean>;
@@ -192,6 +193,11 @@ export default function SettingsClient({
       <h1 className="mt-2 font-display text-4xl text-white">Settings</h1>
       <p className="mt-2 text-sm text-white/70">
         Control plane for site settings and automation rules. Secrets are not shown.
+      </p>
+      <p className="mt-2 text-sm">
+        <Link href="/admin/settings/security" className="text-white/80 underline underline-offset-4 hover:text-white">
+          Security: authenticator app and active sessions
+        </Link>
       </p>
 
       {error ? (

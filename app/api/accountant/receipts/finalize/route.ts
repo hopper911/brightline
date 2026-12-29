@@ -7,6 +7,10 @@ import {
 } from "@/lib/accountant/auth";
 import { isAccountingPrivateKey } from "@/lib/accountant/r2-keys";
 import { prisma } from "@/lib/prisma";
+import { loadAccountantScope, scopeWhere } from "@/lib/business-accounting/access";
+import { validateUpload } from "@/lib/business-accounting/file-validation";
+import { getPrivateObject } from "@/lib/business-accounting/storage";
+import { scanForMalware } from "@/lib/business-accounting/malware-scan";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,6 +29,12 @@ const Body = z.object({
 export async function POST(req: Request) {
   const ctx = await getAccountantPortalContextFromRequest(req);
   if (!ctx) return NextResponse.json({ ok: false, error: "Unauthorized." }, { status: 401 });
+  if (ctx.kind === "accountant") {
+    return NextResponse.json(
+      { ok: false, error: "Accountant receipt uploads are disabled because malware scanning is unavailable. Upload a document through Business documents so the owner can review it in quarantine, or ask the owner to upload the receipt." },
+      { status: 403 }
+    );
+  }
   try {
     assertPermission(ctx, "canUploadReceipts");
   } catch (e: unknown) {
@@ -55,8 +65,13 @@ export async function POST(req: Request) {
   }
 
   if (parsed.data.studioExpenseId) {
-    const exp = await prisma.studioExpense.findUnique({
-      where: { id: parsed.data.studioExpenseId },
+    const exp = await prisma.studioExpense.findFirst({
+      where: {
+        AND: [
+          { id: parsed.data.studioExpenseId },
+          scopeWhere(await loadAccountantScope(ctx), "businessBrandId") as never,
+        ],
+      },
       select: { id: true },
     });
     if (!exp) {
@@ -64,14 +79,50 @@ export async function POST(req: Request) {
     }
   }
 
+  const duplicate = await prisma.accountingReceipt.findFirst({ where: { r2Key: kNorm }, select: { id: true } });
+  if (duplicate) {
+    return NextResponse.json({ ok: false, error: "This uploaded file has already been recorded." }, { status: 409 });
+  }
+
+  let stored: Buffer;
+  try {
+    stored = await getPrivateObject(kNorm);
+  } catch {
+    return NextResponse.json({ ok: false, error: "The uploaded file could not be read from storage." }, { status: 400 });
+  }
+  const validation = validateUpload({ fileName: parsed.data.fileName, declaredType: mt, bytes: stored });
+  if (!validation.ok || stored.length !== parsed.data.sizeBytes || !ALLOWED.has(validation.ok ? validation.mimeType : "")) {
+    return NextResponse.json(
+      { ok: false, error: validation.ok ? "The stored file does not match the declared upload." : validation.reason },
+      { status: 400 }
+    );
+  }
+  const scan = await scanForMalware(stored, parsed.data.fileName);
+  if (scan.status !== "clean") {
+    return NextResponse.json(
+      { ok: false, error: scan.status === "infected" ? "The file failed the malware scan and was not accepted." : "The file could not be cleared by a malware scan and was not accepted." },
+      { status: 409 }
+    );
+  }
+
+  let linkedExpense: { legalEntityId: string | null; businessBrandId: string | null } | null = null;
+  if (parsed.data.studioExpenseId) {
+    linkedExpense = await prisma.studioExpense.findUnique({
+      where: { id: parsed.data.studioExpenseId },
+      select: { legalEntityId: true, businessBrandId: true },
+    });
+  }
+
   const row = await prisma.accountingReceipt.create({
     data: {
       r2Key: kNorm,
       fileName: parsed.data.fileName,
-      mimeType: mt,
-      sizeBytes: parsed.data.sizeBytes,
+      mimeType: validation.mimeType,
+      sizeBytes: stored.length,
+      legalEntityId: linkedExpense?.legalEntityId ?? undefined,
+      businessBrandId: linkedExpense?.businessBrandId ?? undefined,
       studioExpenseId: parsed.data.studioExpenseId ?? undefined,
-      uploadedByAccountantId: ctx.kind === "accountant" ? ctx.accountantAccess.id : undefined,
+      uploadedByAccountantId: undefined,
     },
     select: { id: true },
   });

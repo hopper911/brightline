@@ -11,6 +11,8 @@ type RateLimitOptions = {
   scope?: string;
   max?: number;
   windowMs?: number;
+  /** Treat the request as limited when no shared store is reachable (authentication endpoints). */
+  failClosed?: boolean;
 };
 
 type Bucket = {
@@ -22,6 +24,9 @@ const buckets = new Map<string, Bucket>();
 
 /** Prefer platform-trusted client IP over the first X-Forwarded-For hop (spoofable). */
 export function getClientIp(req: Request): string {
+  // Forwarding headers are client-controlled unless a trusted proxy overwrites them.
+  // Vercel does; other hosts must opt in explicitly.
+  if (process.env.VERCEL !== "1" && process.env.TRUST_PROXY_HEADERS !== "1") return "untrusted-client";
   const vercel = req.headers.get("x-vercel-forwarded-for");
   if (vercel) {
     const ip = vercel.split(",")[0]?.trim();
@@ -50,7 +55,8 @@ async function isRateLimitedUpstash(
   key: string,
   max: number,
   windowMs: number,
-  cfg: { url: string; token: string }
+  cfg: { url: string; token: string },
+  failClosed = false
 ): Promise<boolean> {
   const windowSec = Math.max(1, Math.ceil(windowMs / 1000));
   const redisKey = `rl:${key}`;
@@ -67,16 +73,16 @@ async function isRateLimitedUpstash(
       ]),
       cache: "no-store",
     });
-    if (!res.ok) return isRateLimitedPostgres(key, max, windowMs);
+    if (!res.ok) return isRateLimitedPostgres(key, max, windowMs, failClosed);
     const data = (await res.json()) as Array<{ result?: number | string | null }>;
     const count = Number(data?.[0]?.result ?? 0);
     return Number.isFinite(count) && count > max;
   } catch {
-    return isRateLimitedPostgres(key, max, windowMs);
+    return isRateLimitedPostgres(key, max, windowMs, failClosed);
   }
 }
 
-async function isRateLimitedPostgres(key: string, max: number, windowMs: number): Promise<boolean> {
+async function isRateLimitedPostgres(key: string, max: number, windowMs: number, failClosed = false): Promise<boolean> {
   const now = new Date();
   const resetAt = new Date(now.getTime() + windowMs);
   try {
@@ -97,7 +103,8 @@ async function isRateLimitedPostgres(key: string, max: number, windowMs: number)
     const count = Number(rows[0]?.count ?? 0);
     return Number.isFinite(count) && count > max;
   } catch (err) {
-    console.error("RATE_LIMIT_DB_FALLBACK", err);
+    console.error("RATE_LIMIT_DB_FALLBACK", err instanceof Error ? err.name : "error");
+    if (failClosed) return true;
     return isRateLimitedMemory(key, max, windowMs);
   }
 }
@@ -133,7 +140,8 @@ export async function isRateLimitedAsync(
   const max = options?.max ?? 60;
   const windowMs = options?.windowMs ?? 60_000;
   const key = `${scope}:${ip}`;
+  const failClosed = options?.failClosed === true;
   const cfg = upstashConfigured();
-  if (cfg) return isRateLimitedUpstash(key, max, windowMs, cfg);
-  return isRateLimitedPostgres(key, max, windowMs);
+  if (cfg) return isRateLimitedUpstash(key, max, windowMs, cfg, failClosed);
+  return isRateLimitedPostgres(key, max, windowMs, failClosed);
 }

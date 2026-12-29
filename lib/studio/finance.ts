@@ -132,9 +132,15 @@ export async function recalculateProjectFinance(
   });
 }
 
-export async function getFinanceOverview(monthParam?: string | null) {
+export async function getFinanceOverview(
+  monthParam?: string | null,
+  options?: { recordScope?: Record<string, unknown>; includeProjects?: boolean }
+) {
   const month = getMonthRange(monthParam);
-  const monthWhere = { date: { gte: month.start, lt: month.end } };
+  const monthWhere = options?.recordScope
+    ? { AND: [{ date: { gte: month.start, lt: month.end } }, options.recordScope] }
+    : { date: { gte: month.start, lt: month.end } };
+  const includeProjects = options?.includeProjects !== false;
 
   const [payments, expenses, revenueAgg, expenseAgg, outstandingProjects, projects] =
     await Promise.all([
@@ -152,7 +158,7 @@ export async function getFinanceOverview(monthParam?: string | null) {
       }),
       prisma.studioPayment.aggregate({ where: monthWhere, _sum: { amount: true } }),
       prisma.studioExpense.aggregate({ where: monthWhere, _sum: { amount: true } }),
-      prisma.studioProject.findMany({
+      !includeProjects ? Promise.resolve([]) : prisma.studioProject.findMany({
         where: { balanceRemaining: { gt: 0 } },
         orderBy: [{ paymentStatus: "asc" }, { updatedAt: "desc" }],
         select: {
@@ -170,7 +176,7 @@ export async function getFinanceOverview(monthParam?: string | null) {
         },
         take: 100,
       }),
-      prisma.studioProject.findMany({
+      !includeProjects ? Promise.resolve([]) : prisma.studioProject.findMany({
         orderBy: { updatedAt: "desc" },
         select: {
           id: true,

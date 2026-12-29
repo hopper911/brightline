@@ -1,15 +1,11 @@
-import { createAdminSessionToken } from "@/lib/admin-session";
+import { adminLoginCookie } from "./lib/admin-login-cookie";
 
 async function main() {
-  const t = createAdminSessionToken();
-  if (!t) {
-    console.error("Could not mint admin session — check ADMIN_SESSION_SECRET");
-    process.exit(1);
-  }
+  const cookie = await adminLoginCookie("https://brightlinephotography.com");
   const res = await fetch("https://brightlinephotography.com/api/admin/r2/tools", {
     method: "POST",
     headers: {
-      Cookie: `admin_access=${t}`,
+      Cookie: cookie,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ op: "mirotech-reorg-manifest" }),

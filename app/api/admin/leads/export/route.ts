@@ -1,14 +1,12 @@
 import { NextResponse } from "next/server";
 import { authorizeAdminRequest } from "@/lib/admin-auth";
 import { prisma } from "@/lib/prisma";
+import { csvEscape } from "@/lib/business-accounting/csv";
 
 export const runtime = "nodejs";
 
 function escapeCsv(value: string) {
-  if (value.includes("\"") || value.includes(",") || value.includes("\n")) {
-    return `"${value.replace(/"/g, "\"\"")}"`;
-  }
-  return value;
+  return csvEscape(value);
 }
 
 export async function GET(req: Request) {

@@ -256,7 +256,6 @@ async function importSingleRecord(
           summary: draftOverlay.summary,
           challenge: draftOverlay.challenge,
           outcome: draftOverlay.outcome,
-          sections: draftOverlay.sections,
         }
       : undefined
   );

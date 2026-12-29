@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { getAdminAccessCode } from "@/lib/admin-config";
+import { MIN_DEPLOYED_ADMIN_CODE_LENGTH } from "@/lib/admin-config";
 
 /**
  * Reads ADMIN_ACCESS_CODE from .env-style files when `process.env` is empty.
@@ -32,11 +32,25 @@ function parseEnvKey(content: string, key: string): string | undefined {
   return undefined;
 }
 
+function isDeployed(): boolean {
+  return process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV) || process.env.NODE_ENV === "production";
+}
+
+/**
+ * The owner access code, or undefined when login must stay closed. There is no
+ * default code, and deployed environments reject codes shorter than the minimum.
+ */
 export function resolveAdminAccessCode(): string | undefined {
   const fromEnv = process.env.ADMIN_ACCESS_CODE?.trim();
-  if (fromEnv) return fromEnv;
+  if (fromEnv) {
+    if (isDeployed() && fromEnv.length < MIN_DEPLOYED_ADMIN_CODE_LENGTH) {
+      console.error("ADMIN_ACCESS_CODE is shorter than the minimum length. Admin login stays closed until it is updated.");
+      return undefined;
+    }
+    return fromEnv;
+  }
 
-  if (process.env.VERCEL === "1") return undefined;
+  if (isDeployed()) return undefined;
 
   const dirs = [process.cwd(), path.resolve(process.cwd(), "..")];
   const names = [".env.local", ".env.development.local", ".env"];
@@ -53,6 +67,5 @@ export function resolveAdminAccessCode(): string | undefined {
       }
     }
   }
-  // Match getAdminAccessCode(): local dev uses `dev-admin` when nothing is configured.
-  return getAdminAccessCode() ?? undefined;
+  return undefined;
 }

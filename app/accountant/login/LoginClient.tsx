@@ -8,6 +8,8 @@ export default function LoginClient() {
   const next = sp.get("next") || "/accountant";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [totp, setTotp] = useState("");
+  const [mfaRequired, setMfaRequired] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -19,9 +21,10 @@ export default function LoginClient() {
       const res = await fetch("/api/accountant/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, totp: totp || undefined }),
       });
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; mfaRequired?: boolean };
+      if (data.mfaRequired) setMfaRequired(true);
       if (!res.ok || !data.ok) {
         setError(data.error || "Sign-in failed.");
         return;
@@ -69,6 +72,23 @@ export default function LoginClient() {
               required
             />
           </div>
+          {mfaRequired ? (
+            <div>
+              <label className="block text-xs uppercase tracking-wider text-white/45" htmlFor="totp">
+                Authenticator code
+              </label>
+              <input
+                id="totp"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9 ]{6,7}"
+                className="mt-1 w-full rounded-lg border border-white/15 bg-black/40 px-3 py-2.5 text-sm text-white outline-none focus:border-amber-200/40"
+                value={totp}
+                onChange={(e) => setTotp(e.target.value)}
+                required
+              />
+            </div>
+          ) : null}
           {error ? <p className="text-sm text-red-300/90">{error}</p> : null}
           <button
             type="submit"

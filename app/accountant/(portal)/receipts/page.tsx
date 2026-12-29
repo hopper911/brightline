@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { loadAccountantScope, scopeWhere } from "@/lib/business-accounting/access";
 import { getAccountantPortalContext } from "@/lib/accountant/auth";
 import { ReceiptUploader } from "@/components/accountant/ReceiptUploader";
 import { prisma } from "@/lib/prisma";
@@ -11,6 +12,17 @@ export default async function AccountantReceiptsPage() {
   if (!ctx.permissions.canUploadReceipts && !ctx.permissions.canViewExpenses) redirect("/accountant");
 
   const receipts = await prisma.accountingReceipt.findMany({
+    where: {
+      AND: [
+        scopeWhere(await loadAccountantScope(ctx), "businessBrandId"),
+        {
+          OR: [
+            { studioExpenseId: null },
+            { studioExpense: scopeWhere(await loadAccountantScope(ctx), "businessBrandId") },
+          ],
+        },
+      ],
+    } as never,
     orderBy: { createdAt: "desc" },
     take: 80,
     select: {
@@ -31,7 +43,12 @@ export default async function AccountantReceiptsPage() {
         <p className="mt-1 text-sm text-white/55">Private files attached to the accounting ledger.</p>
       </header>
 
-      {ctx.permissions.canUploadReceipts ? <ReceiptUploader /> : null}
+      {ctx.permissions.canUploadReceipts && ctx.kind === "owner" ? <ReceiptUploader /> : null}
+      {ctx.kind === "accountant" && ctx.permissions.canUploadReceipts ? (
+        <p className="rounded-xl border border-white/10 px-4 py-3 text-sm text-white/60">
+          Direct receipt uploads are disabled because malware scanning is unavailable. Upload files on Business documents, where they stay in quarantine until a malware scan clears them.
+        </p>
+      ) : null}
 
       <div className="overflow-x-auto rounded-2xl border border-white/10">
         <table className="min-w-full text-left text-sm">

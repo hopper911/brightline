@@ -14,6 +14,7 @@ const PREVIEW_URL = "http://127.0.0.1:3210";
 const MIROTECH_PATH = "/admin/motion-studio";
 
 const COMMANDS = [
+  { label: "Start editor", command: `${NPM} run editor` },
   { label: "Install dependencies", command: `${NPM} ci` },
   { label: "One-time setup", command: `${NPM} run setup` },
   { label: "List projects", command: `${NPM} run projects` },
@@ -57,7 +58,7 @@ export default function MotionStudioAdminPage() {
           rel="noopener noreferrer"
           className="rounded-lg border border-white/30 bg-white/10 px-4 py-2 font-medium text-white transition hover:bg-white/15"
         >
-          Open local preview
+          Open Motion Studio editor
         </a>
         <a
           href={mirotechHref}
@@ -68,7 +69,7 @@ export default function MotionStudioAdminPage() {
           Open in Mirotech admin →
         </a>
       </div>
-      <p className="mt-2 text-xs text-white/45">Start a preview in your terminal before opening the local preview.</p>
+      <p className="mt-2 text-xs text-white/45">Start the editor in your terminal before opening it here.</p>
 
       <section className={`mt-8 ${card}`}>
         <h2 className="font-display text-lg text-white">Run Motion Studio</h2>
@@ -82,8 +83,8 @@ export default function MotionStudioAdminPage() {
           ))}
         </div>
         <p className="mt-5 text-xs text-white/50">
-          For a new video, ask the Cursor agent to create a Motion Studio project with the motion-studio-engine skill.
-          The BRIGHTLINE palette is saved in tools/motion-studio/context/brands/bright-line.json.
+          For a new video, start the editor, choose the BRIGHTLINE brand, and drop in your photos and clips. You can
+          also double-click tools/motion-studio/Motion Studio.command.
         </p>
       </section>
 

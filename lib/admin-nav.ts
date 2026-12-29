@@ -119,6 +119,7 @@ export const DEFAULT_ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         href: "https://mirotech.solutions/admin/editorial",
         visible: true,
       },
+      { id: "motion_studio", label: "Motion Studio", href: "/admin/motion-studio", visible: true },
       {
         id: "mirotech_dashboard",
         label: "Dashboard",

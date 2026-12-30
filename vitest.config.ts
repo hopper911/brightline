@@ -14,6 +14,10 @@ export default defineConfig({
     globals: true,
     include: ["app/**/*.test.{ts,tsx}", "lib/**/*.test.{ts,tsx}"],
     exclude: [...configDefaults.exclude, ...localDatabaseSuites],
+    // Local accounting and MFA suites share one database and one private
+    // storage directory. Parallel files previously produced intermittent
+    // TOTP and concurrent-upload failures.
+    fileParallelism: localDatabaseSuites.length === 0 ? false : true,
   },
   resolve: {
     alias: {

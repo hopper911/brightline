@@ -30,6 +30,7 @@ describe("function bundle footprint", () => {
   it("keeps development accounting storage out of deployments", () => {
     expect(nextConfig.outputFileTracingExcludes?.["*"]).toContain("./.business-accounting-storage/**/*");
     expect(read(".vercelignore").split("\n")).toContain(".business-accounting-storage/");
+    expect(read(".vercelignore").split("\n")).toContain("app/admin/(dashboard)/projects/*/contracts");
   });
 
   it("keeps googleapis out of production dependencies", () => {

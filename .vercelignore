@@ -2,7 +2,7 @@
 # Accountant portal pages, APIs, components, libraries, and migration are tracked
 # and required by the Accounting & Compliance Center, so they are included.
 app/admin/(dashboard)/contracts
-app/admin/(dashboard)/projects/[id]/contracts
+app/admin/(dashboard)/projects/*/contracts
 app/admin/(dashboard)/projects/layout.tsx
 app/api/admin/clients
 app/api/admin/contracts

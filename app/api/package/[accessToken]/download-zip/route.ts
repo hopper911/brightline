@@ -7,7 +7,6 @@ import { createR2KeysZipResponse, MAX_ZIP_FILES } from "@/lib/zip/r2KeysZipRespo
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 300;
 
 function extensionFromKey(storageKey: string): string {
   const base = storageKey.split("/").pop() ?? "";

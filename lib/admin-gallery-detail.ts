@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { signGalleryAsset } from "@/lib/gallery-delivery-assets";
+import { signGalleryAsset } from "@/lib/gallery-asset-sign";
 
 export async function getAdminGalleryDetail(id: string) {
   const gallery = await prisma.gallery.findUnique({

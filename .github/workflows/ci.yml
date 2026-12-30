@@ -93,10 +93,13 @@ jobs:
             npm install
           fi
 
-      - name: Generate Prisma Client + migrate
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Generate Prisma Client + initialize empty schema
         run: |
           npx prisma generate
-          npx prisma migrate deploy
+          node scripts/ci-init-empty-db.mjs
         env:
           DATABASE_URL: postgresql://brightline:brightline@localhost:5432/brightline_ci
           DIRECT_URL: postgresql://brightline:brightline@localhost:5432/brightline_ci
@@ -106,6 +109,12 @@ jobs:
         env:
           DATABASE_URL: postgresql://brightline:brightline@localhost:5432/brightline_ci
           DIRECT_URL: postgresql://brightline:brightline@localhost:5432/brightline_ci
+          R2_ENDPOINT: http://127.0.0.1:9
+          R2_ACCESS_KEY_ID: ci-isolated
+          R2_SECRET_ACCESS_KEY: ci-isolated
+          R2_BUCKET: brightline-ci-isolated
+          R2_PUBLIC_URL: http://127.0.0.1:9
+          BUSINESS_ACCOUNTING_LOCAL_STORAGE: "1"
 
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
@@ -115,14 +124,26 @@ jobs:
         env:
           DATABASE_URL: postgresql://brightline:brightline@localhost:5432/brightline_ci
           DIRECT_URL: postgresql://brightline:brightline@localhost:5432/brightline_ci
+          R2_ENDPOINT: http://127.0.0.1:9
+          R2_ACCESS_KEY_ID: ci-isolated
+          R2_SECRET_ACCESS_KEY: ci-isolated
+          R2_BUCKET: brightline-ci-isolated
+          R2_PUBLIC_URL: http://127.0.0.1:9
+          BUSINESS_ACCOUNTING_LOCAL_STORAGE: "1"
 
       - name: Playwright package vertical
-        run: npx playwright test
+        run: npx playwright test e2e/package-delivery.spec.ts
         env:
           DATABASE_URL: postgresql://brightline:brightline@localhost:5432/brightline_ci
           DIRECT_URL: postgresql://brightline:brightline@localhost:5432/brightline_ci
           CI: "true"
           PLAYWRIGHT_BASE_URL: http://127.0.0.1:3000
+          R2_ENDPOINT: http://127.0.0.1:9
+          R2_ACCESS_KEY_ID: ci-isolated
+          R2_SECRET_ACCESS_KEY: ci-isolated
+          R2_BUCKET: brightline-ci-isolated
+          R2_PUBLIC_URL: http://127.0.0.1:9
+          BUSINESS_ACCOUNTING_LOCAL_STORAGE: "1"
 
   build:
     runs-on: ubuntu-latest

@@ -86,7 +86,7 @@ async function withScanner<T>(mode: "missing" | "failing" | "slow", fn: () => Pr
   }
 }
 
-function countStoredObjects(area: string): number {
+function countStoredObjects(area: string, nameIncludes?: string): number {
   const root = path.join(STORAGE_ROOT, "accounting", "business-documents", area);
   if (!existsSync(root)) return 0;
   let n = 0;
@@ -94,7 +94,7 @@ function countStoredObjects(area: string): number {
     for (const entry of readdirSync(dir)) {
       const full = path.join(dir, entry);
       if (statSync(full).isDirectory()) walk(full);
-      else n += 1;
+      else if (!nameIncludes || entry.includes(nameIncludes)) n += 1;
     }
   };
   walk(root);
@@ -354,11 +354,10 @@ describe("SEC-02 version scan state, races, and checksums", () => {
 
   it("serializes concurrent replacements and removes the losing upload", async () => {
     const doc = await upload("concurrent replacement");
-    const before = countStoredObjects("quarantine");
     const replace = (label: string) =>
       documents.uploadBusinessDocument({
         category: "ACCOUNTING",
-        fileName: `${label}.pdf`,
+        fileName: `${RUN}-${label}.pdf`,
         contentType: "application/pdf",
         bytes: Buffer.from(`%PDF-1.4\n% ${RUN} ${label}\n%%EOF\n`),
         versionOfDocumentId: doc.id,
@@ -371,7 +370,7 @@ describe("SEC-02 version scan state, races, and checksums", () => {
     expect(final.currentVersion).toBe(1 + fulfilled.length);
     expect(versions.map((v) => v.version)).toEqual(fulfilled.length === 2 ? [1, 2] : [1]);
     for (const r of rejected) expect(String(r.reason?.message)).toMatch(/changed while the new version was uploading/);
-    expect(countStoredObjects("quarantine") - before).toBe(fulfilled.length);
+    expect(countStoredObjects("quarantine", `${RUN}-race-a`) + countStoredObjects("quarantine", `${RUN}-race-b`)).toBe(fulfilled.length);
   });
 
   it("discards a scan result that completes after the document changed", async () => {

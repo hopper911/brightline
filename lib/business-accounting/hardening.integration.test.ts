@@ -529,7 +529,8 @@ describe("Accountant authentication lifecycle", () => {
     const wrongPassword = await login(loginRequest({ email: accountant.email, password: "wrong-password-123", totp: valid }, ip));
     expect(wrongPassword.status).toBe(401);
 
-    const success = await login(loginRequest({ email: accountant.email, password: PASSWORD, totp: totp.totpCode(secret) }, ip));
+    const successCode = totp.totpCode(secret);
+    const success = await login(loginRequest({ email: accountant.email, password: PASSWORD, totp: successCode }, ip));
     expect(success.status).toBe(200);
     const cookie = success.headers.get("set-cookie") ?? "";
     expect(cookie).toContain("accountant_session=");
@@ -540,7 +541,7 @@ describe("Accountant authentication lifecycle", () => {
     );
     expect(ctx?.kind).toBe("accountant");
 
-    const replay = await login(loginRequest({ email: accountant.email, password: PASSWORD, totp: totp.totpCode(secret) }, ip));
+    const replay = await login(loginRequest({ email: accountant.email, password: PASSWORD, totp: successCode }, ip));
     expect(replay.status).toBe(401);
     expect(replay.headers.get("set-cookie")).toBeNull();
 

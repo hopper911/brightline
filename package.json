@@ -124,7 +124,7 @@
     "typescript": "^5",
     "typescript-eslint": "^8",
     "vercel": "^59.7.0",
-    "vitest": "^3.2.4"
+    "vitest": "^5.1.2"
   },
   "prisma": {
     "seed": "node ./prisma/seed.js"

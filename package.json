@@ -123,7 +123,7 @@
     "tailwindcss": "^4.1.18",
     "typescript": "^5",
     "typescript-eslint": "^8",
-    "vercel": "^59.7.0",
+    "vercel": "^69.11.0",
     "vitest": "^3.2.4"
   },
   "prisma": {

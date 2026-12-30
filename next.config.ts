@@ -30,6 +30,10 @@ const tracingRoot = __dirname;
 
 const nextConfig: NextConfig = {
   outputFileTracingRoot: tracingRoot,
+  // Development-only accounting storage is never read by production functions.
+  outputFileTracingExcludes: {
+    "*": ["./.business-accounting-storage/**/*"],
+  },
   turbopack: {
     root: tracingRoot,
   },

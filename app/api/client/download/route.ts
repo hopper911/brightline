@@ -5,7 +5,6 @@ import { createR2KeysZipResponse, MAX_ZIP_FILES } from "@/lib/zip/r2KeysZipRespo
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 300;
 
 type DeliveryGroup = "full-res" | "web-ready" | "social" | "heroes";
 

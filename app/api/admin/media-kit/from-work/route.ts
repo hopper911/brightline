@@ -16,7 +16,6 @@ import { getClientIp, isRateLimitedAsync } from "@/lib/permissions/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 300;
 
 function cleanString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";

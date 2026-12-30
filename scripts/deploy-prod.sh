@@ -24,22 +24,21 @@ cd "$ROOT"
 
 REQUIRED_BRANCH="${REQUIRED_GIT_BRANCH:-main}"
 
-# Merge env the same way as local Prisma tooling: .env → .env.local → .env.production.local
-# (later wins). Lets `npm run deploy:prod:go*` work when URLs live in gitignored files.
+# Privileged migration credentials come from the login Keychain, not from files in the deploy directory.
+# Runtime on Vercel continues to use the least-privilege brightline_app connection already stored as a project variable.
 load_repo_env() {
   if [[ -n "${DATABASE_URL:-}" && -n "${DIRECT_URL:-}" ]]; then
     return 0
   fi
-  local f
-  for f in ".env" ".env.local" ".env.production.local"; do
-    if [[ -f "$ROOT/$f" ]]; then
-      echo "   Loading $f …"
-      set -a
-      # shellcheck disable=SC1091
-      source "$ROOT/$f"
-      set +a
-    fi
-  done
+  local helper="$ROOT/scripts/keychain-secret.sh"
+  if [[ ! -x "$helper" ]]; then
+    echo "   ERROR: $helper is missing or not executable."
+    exit 1
+  fi
+  echo "   Loading production owner DATABASE_URL and DIRECT_URL from Keychain…"
+  DATABASE_URL="$("$helper" brightline/production/owner/DATABASE_URL)"
+  DIRECT_URL="$("$helper" brightline/production/owner/DIRECT_URL)"
+  export DATABASE_URL DIRECT_URL
 }
 
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
@@ -94,8 +93,12 @@ fi
 fi
 echo ""
 
-echo "→ Step 2b: Load DATABASE_URL / DIRECT_URL from .env files if still unset…"
-load_repo_env
+echo "→ Step 2b: Load production owner DATABASE_URL / DIRECT_URL from Keychain if still unset…"
+if [[ "${BRIGHTLINE_PRODUCTION_MIGRATE:-}" == "1" ]]; then
+  load_repo_env
+else
+  echo "   Skipping credential load because no production migration is authorized for this run."
+fi
 echo ""
 
 echo "→ Step 3/6: Check Git branch…"
@@ -113,24 +116,27 @@ fi
 echo ""
 
 echo "→ Step 4/6: Check database environment variables…"
-if [[ -z "${DATABASE_URL:-}" ]]; then
-  echo "   ERROR: DATABASE_URL is not set."
-  echo "   Export it, or add it to .env / .env.local / .env.production.local (see docs/deployment.md)."
-  exit 1
+if [[ "${BRIGHTLINE_PRODUCTION_MIGRATE:-}" == "1" ]]; then
+  if [[ -z "${DATABASE_URL:-}" ]]; then
+    echo "   ERROR: DATABASE_URL is not set."
+    echo "   Retrieve it from Keychain via scripts/keychain-secret.sh, or set BRIGHTLINE_PRODUCTION_MIGRATE=1."
+    exit 1
+  fi
+  if [[ -z "${DIRECT_URL:-}" ]]; then
+    echo "   ERROR: DIRECT_URL is not set."
+    echo "   This project's Prisma schema uses directUrl; retrieve the Neon direct URL from Keychain."
+    exit 1
+  fi
+  echo "   OK (DATABASE_URL and DIRECT_URL are set)"
+else
+  echo "   OK (migration not requested; runtime credentials stay in Vercel)"
 fi
-if [[ -z "${DIRECT_URL:-}" ]]; then
-  echo "   ERROR: DIRECT_URL is not set."
-  echo "   This project's Prisma schema uses directUrl; set Neon direct (non-pooled) URL in env or those files."
-  echo "   See docs/deployment.md."
-  exit 1
-fi
-echo "   OK (DATABASE_URL and DIRECT_URL are set)"
 echo ""
 
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo " WARNING: You are about to:"
-echo "   • Run migrations on the PRODUCTION database (prisma migrate deploy)"
 echo "   • Deploy to PRODUCTION on Vercel (vercel deploy --prod)"
+echo "   • Run production migrations only if BRIGHTLINE_PRODUCTION_MIGRATE=1"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
 
@@ -149,8 +155,12 @@ fi
 echo ""
 
 echo "→ Step 5/6: Apply Prisma migrations (production)…"
-npx prisma migrate deploy
-echo "   OK"
+if [[ "${BRIGHTLINE_PRODUCTION_MIGRATE:-}" == "1" ]]; then
+  npx prisma migrate deploy
+  echo "   OK"
+else
+  echo "   SKIPPED. No production migration is authorized unless BRIGHTLINE_PRODUCTION_MIGRATE=1."
+fi
 echo ""
 
 echo "→ Step 6/6: Deploy to Vercel production (hopper911s-projects/brightline only)…"

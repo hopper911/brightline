@@ -15,8 +15,6 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-/** Assembling large masters can take a while. */
-export const maxDuration = 300;
 
 /** R2/S3: every part except the last must be ≥ 5 MiB. */
 const MIN_PART = 5 * 1024 * 1024;

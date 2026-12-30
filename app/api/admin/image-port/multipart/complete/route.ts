@@ -20,7 +20,6 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 300;
 
 const MIN_PART = 5 * 1024 * 1024;
 const PARTS_PREFIX = `${IMAGE_PORT_TEMP_PREFIX}.parts/`;

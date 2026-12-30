@@ -9,7 +9,6 @@ import { isAllowedImageUpload } from "@/lib/upload-mime";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 300;
 
 function assertGalleryStagingPrefix(prefix: string, galleryId: string): string {
   const clean = prefix.trim().replace(/^\/+/, "");

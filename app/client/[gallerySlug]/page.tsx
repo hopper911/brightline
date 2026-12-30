@@ -2,10 +2,7 @@
 
 import ClientGalleryView from "../access/[token]/view";
 
-export default function ClientGalleryPage({
-  params,
-}: {
-  params: { gallerySlug: string };
-}) {
+/** Token-based access is handled under `/client/access/[token]`; this route is a placeholder. */
+export default function ClientGalleryPage() {
   return <ClientGalleryView token="" />;
 }

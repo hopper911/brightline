@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
+import { guardAdminJson } from "@/lib/api/guards";
 import { prisma } from "@/lib/prisma";
 import { hashAccessCode } from "@/lib/client-access";
 
 export const runtime = "nodejs";
 
-export async function GET() {
+export async function GET(req: Request) {
+  const denied = await guardAdminJson(req);
+  if (denied) return denied;
+
   const items = await prisma.galleryAccessToken.findMany({
     include: { gallery: true },
     orderBy: { createdAt: "desc" },
@@ -13,6 +17,9 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const denied = await guardAdminJson(req);
+  if (denied) return denied;
+
   const body = (await req.json()) as {
     token?: string;
     galleryId?: string;

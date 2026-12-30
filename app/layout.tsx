@@ -1,12 +1,28 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import type { CSSProperties } from "react";
+import { headers } from "next/headers";
 import { Inter, Montserrat } from "next/font/google";
-import Navbar from "../components/Navbar";
-import Footer from "../components/Footer";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 import Providers from "./providers";
-import PageTransition from "../components/PageTransition";
 import Analytics from "../components/Analytics";
 import { BRAND } from "@/lib/config/brand";
+import AppShell from "./AppShell";
+import { DEFAULT_SITE_THEME, themeToCssVars } from "@/lib/site-theme";
+import { applyDesignNavToSiteNav, mergeWorkPillarNavIntoSiteNav } from "@/lib/site-nav";
+import { DEFAULT_DESIGN_SECTION_SETTINGS } from "@/lib/design-section-settings";
+import {
+  getPublicChromeBundle,
+} from "@/lib/public-chrome-cache";
 import "./globals.css";
+
+export const revalidate = 60;
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#0b0e12",
+};
 
 const inter = Inter({
   subsets: ["latin"],
@@ -24,6 +40,7 @@ const montserrat = Montserrat({
 
 export const metadata: Metadata = {
   metadataBase: new URL(BRAND.url),
+  manifest: "/site.webmanifest",
   verification: {
     google: "Z7v0cfsgPY26PiHlwc4YeKDnA_rD7psqd-QxXMo6WIo",
   },
@@ -55,29 +72,52 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: [
-      { url: "/favicon.png", type: "image/png" },
-      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
-      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+      { url: BRAND.assets.monogram, type: "image/png", sizes: "512x512" },
     ],
-    shortcut: "/favicon.png",
-    apple: "/apple-icon.png",
+    apple: [{ url: BRAND.assets.monogram, sizes: "512x512", type: "image/png" }],
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const chrome = await getPublicChromeBundle();
+  const { theme, nav, pillarNav, designSettings, backgroundMedia } = chrome;
+  const mergedNav = applyDesignNavToSiteNav(
+    mergeWorkPillarNavIntoSiteNav(nav, pillarNav),
+    {
+      enabled: designSettings.enabled,
+      showInNav: designSettings.showInNav,
+      navLabel: designSettings.navLabel,
+    }
+  );
+  const themeStyle = themeToCssVars(theme) as CSSProperties;
+  const designFooter =
+    designSettings.enabled && designSettings.showInFooter
+      ? { label: designSettings.navLabel || "Design", href: "/design" as const }
+      : null;
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
+
   return (
     <html lang="en" className={`${inter.variable} ${montserrat.variable}`}>
-      <body className="antialiased">
+      <body className="antialiased" style={themeStyle}>
+        <a href="#main-content" className="skip-link">
+          Skip to content
+        </a>
         <Providers>
-          <Navbar />
-          <PageTransition>{children}</PageTransition>
-          <Footer />
+          <AppShell
+            siteNav={mergedNav}
+            siteTheme={theme}
+            backgroundMedia={backgroundMedia}
+            designFooter={designFooter}
+          >
+            {children}
+          </AppShell>
         </Providers>
-        <Analytics />
+        <Analytics nonce={nonce} />
+        <SpeedInsights />
       </body>
     </html>
   );

@@ -2,19 +2,20 @@ import type { Metadata } from "next";
 import SeoServicePage from "@/components/SeoServicePage";
 import { getSeoServicePageBySlug } from "@/lib/seoServicePages";
 import { getPublishedProjectsBySections } from "@/lib/queries/work";
+import { getSectionToPillarSlugMap } from "@/lib/work-pillar-settings";
 import { BRAND } from "@/lib/config/brand";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 const SLUG = "corporate-photographer-nyc";
 
 export const metadata: Metadata = {
-  title: "Corporate Photographer NYC | Bright Line Photography",
+  title: "Corporate Photographer NYC | BRIGHTLINE Photography",
   description:
     "Professional workplace and executive photography in NYC and Jersey City. Office branding, team pages, and corporate communications.",
   alternates: { canonical: `/${SLUG}` },
   openGraph: {
-    title: "Corporate Photographer NYC | Bright Line Photography",
+    title: "Corporate Photographer NYC | BRIGHTLINE Photography",
     description:
       "Professional workplace and executive photography in NYC and Jersey City.",
     url: `${BRAND.url}/${SLUG}`,
@@ -26,12 +27,16 @@ export default async function CorporatePhotographerNYCPage() {
   const config = getSeoServicePageBySlug(SLUG);
   if (!config) return null;
 
-  let projects;
+  let projects: Awaited<ReturnType<typeof getPublishedProjectsBySections>> = [];
   try {
     projects = await getPublishedProjectsBySections(config.sections);
   } catch {
     projects = [];
   }
 
-  return <SeoServicePage config={config} projects={projects} />;
+  const sectionToPillar = await getSectionToPillarSlugMap();
+
+  return (
+    <SeoServicePage config={config} projects={projects} sectionToPillar={sectionToPillar} />
+  );
 }

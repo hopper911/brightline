@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
-import * as Sentry from "@sentry/nextjs";
-import { getMarketingUploadUrl } from "@/lib/image-strategy";
-import { hasAdminAccess } from "@/lib/admin-auth";
+import { authorizeAdminRequest } from "@/lib/admin-auth";
+import { normalizeUploadContentType } from "@/lib/upload-mime";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 const ROUTE_NAME = "api/admin/upload-url";
 
@@ -19,7 +21,7 @@ function toHumanMessage(err: unknown): string {
 
 export async function POST(req: Request) {
   try {
-    const isAdmin = await hasAdminAccess();
+    const isAdmin = await authorizeAdminRequest(req);
     if (!isAdmin) {
       return NextResponse.json({ ok: false, error: "Unauthorized." }, { status: 401 });
     }
@@ -46,13 +48,27 @@ export async function POST(req: Request) {
       );
     }
 
-    const key = `portfolio/${body.categorySlug}/${body.projectSlug}/${Date.now()}-${body.filename}`;
+    const contentType = normalizeUploadContentType(body.contentType ?? "image/jpeg");
+    if (!contentType) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "Unsupported content type. Upload images, video, audio, PDF, or fonts only (not HTML/SVG).",
+        },
+        { status: 400 }
+      );
+    }
+
+    const safeName = body.filename.replace(/[^\w.-]/g, "-").slice(0, 180);
+    const key = `portfolio/${body.categorySlug}/${body.projectSlug}/${Date.now()}-${safeName}`;
+    const { getMarketingUploadUrl } = await import("@/lib/image-strategy");
     const signed = await getMarketingUploadUrl({
       key,
-      contentType: body.contentType,
+      contentType,
     });
 
-    return NextResponse.json({ ok: true, url: signed.url });
+    return NextResponse.json({ ok: true, url: signed.url, headers: signed.headers });
   } catch (err: unknown) {
     console.error("UPLOAD_ERROR", {
       route: ROUTE_NAME,
@@ -60,7 +76,6 @@ export async function POST(req: Request) {
       hasR2: Boolean(process.env.R2_BUCKET),
       hasS3: Boolean(process.env.S3_BUCKET),
     });
-    Sentry.captureException(err);
     const message = toHumanMessage(err);
     return NextResponse.json(
       { ok: false, error: message },

@@ -7,7 +7,7 @@ Audit for luxury commercial photography site upgrade. Matches actual codebase st
 ### Marketing
 - `app/page.tsx` — Home
 - `app/work/page.tsx` — Work index
-- `app/work/[section]/page.tsx` — Pillar listing (architecture, campaign, corporate)
+- `app/work/[section]/page.tsx` — Pillar listing (architecture, advertising, corporate)
 - `app/work/[section]/[projectSlug]/page.tsx` — Project detail
 - `app/about/page.tsx` — About
 - `app/contact/page.tsx` — Contact
@@ -45,17 +45,16 @@ Audit for luxury commercial photography site upgrade. Matches actual codebase st
 
 ## Where categories/sections are defined
 
-- **Public work:** `lib/portfolioPillars.ts` — 3 pillars: `architecture`, `campaign`, `corporate` (maps to Prisma `WorkSection`: REA/TRI→architecture, ACD/CUL→campaign, BIZ→corporate). Nav is built from `PILLARS`.
+- **Public work:** `lib/portfolioPillars.ts` — 3 pillars: `architecture`, `advertising`, `corporate` (maps to Prisma `WorkSection`: REA/TRI→architecture, ACD/CUL→advertising, BIZ→corporate). Nav is built from `PILLARS`.
 - **Admin portfolio (legacy):** `app/admin/portfolio/page.tsx` — `CATEGORY_OPTIONS`: commercial-real-estate, architecture, fashion, culinary, graphic-design (different from work sections).
 
 ## Homepage sections (source)
 
 All defined in code in `app/page.tsx`:
 
-- Hardcoded `featured` — Work cards linking to `/work/{architecture|campaign|corporate}` with local image paths
-- `services` — 4 service cards
-- `testimonials` — 2 quotes
-- `whatYouGet`, `howItWorks` — copy blocks
+- Pillar cards from `PILLARS` — `/work/{architecture|advertising|corporate}`
+- Positioning / approach / structured delivery / AI blocks — `lib/config/strategicPositioning.ts`
+- `testimonials`, `ClientLogos`
 - `CREDIBILITY` — from `lib/config/credibility.ts`
 
 Sections rendered: Hero, Featured Work (5 cards), The Approach (about CTA), What you get, How it works, Services (4 cards), Testimonials + CTA, Let’s collaborate CTA. No database for homepage content.

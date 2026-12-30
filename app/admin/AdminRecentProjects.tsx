@@ -58,7 +58,7 @@ export default function AdminRecentProjects({
         <p className="text-sm text-black/50">
           No work projects yet. Create one to get started.
         </p>
-        <Link href="/admin/work/new" className="btn btn-primary mt-4">
+        <Link href="/admin/projects/new" className="btn btn-primary mt-4">
           New Work Project
         </Link>
       </div>
@@ -95,7 +95,7 @@ export default function AdminRecentProjects({
               >
                 {togglingId === project.id ? "…" : published ? "Unpublish" : "Publish"}
               </button>
-              <Link href={`/admin/work/${project.id}`} className="btn btn-ghost text-xs">
+              <Link href={`/admin/projects/${project.id}/edit`} className="btn btn-ghost text-xs">
                 Edit
               </Link>
             </div>
@@ -103,7 +103,7 @@ export default function AdminRecentProjects({
         );
       })}
       {totalWork > projects.length && (
-        <Link href="/admin/work" className="block text-center text-sm text-black/60 hover:text-black">
+        <Link href="/admin/projects" className="block text-center text-sm text-black/60 hover:text-black">
           View all {totalWork} projects →
         </Link>
       )}

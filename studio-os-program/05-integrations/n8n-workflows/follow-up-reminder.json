@@ -1,0 +1,63 @@
+{
+  "name": "Studio OS — Follow-up Reminder (INACTIVE TEMPLATE)",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "studio-os/follow-up",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [260, 300]
+    },
+    {
+      "parameters": {
+        "functionCode": "const headers = $request.headers || {};\nif (!headers['x-studio-os-signature'] || !headers['x-studio-os-timestamp'] || !headers['x-studio-os-event-id']) {\n  throw new Error('missing_signature_headers');\n}\nconst body = $json;\nif (body.eventType !== 'lead.follow_up_due') throw new Error('unsupported_event');\nreturn [{ json: { eventId: body.eventId, leadId: body.data?.leadId, occurrence: body.idempotencyKey } }];"
+      },
+      "id": "validate",
+      "name": "Validate",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [520, 300]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            { "name": "action", "value": "mock_follow_up_reminder" },
+            { "name": "mode", "value": "disabled_external" }
+          ]
+        }
+      },
+      "id": "mock",
+      "name": "Mock Reminder",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [780, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, workflow: 'follow-up-reminder', mode: 'mock', eventId: $json.eventId } }}",
+        "options": {}
+      },
+      "id": "respond",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1040, 300]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validate", "type": "main", "index": 0 }]] },
+    "Validate": { "main": [[{ "node": "Mock Reminder", "type": "main", "index": 0 }]] },
+    "Mock Reminder": { "main": [[{ "node": "Respond", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": { "studioOs": { "template": true, "inactive": true } }
+}

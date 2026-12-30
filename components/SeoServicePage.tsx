@@ -2,10 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import Reveal from "@/components/Reveal";
 import { getPublicR2Url } from "@/lib/r2";
-import {
-  getProjectHref,
-  type SeoServicePageConfig,
-} from "@/lib/seoServicePages";
+import { type SeoServicePageConfig } from "@/lib/seoServicePages";
 import type { WorkSection } from "@prisma/client";
 
 const BLUR_DATA =
@@ -17,20 +14,25 @@ type Project = Awaited<
 
 function ProjectGrid({
   projects,
+  sectionToPillar,
 }: {
   projects: Project[];
+  sectionToPillar: Record<WorkSection, string>;
 }) {
   return (
     <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
       {projects.map((project) => {
         const hero = project.heroMedia;
         const heroImageUrl =
-          hero?.kind === "IMAGE" && (hero.keyThumb ?? hero.keyFull)
-            ? getPublicR2Url(hero.keyThumb ?? hero.keyFull ?? "")
+          hero?.kind === "IMAGE" && (hero.keyFull ?? hero.keyThumb)
+            ? getPublicR2Url(hero.keyFull ?? hero.keyThumb ?? "")
             : null;
         const heroVideoId =
           hero?.kind === "VIDEO" && hero.providerId ? hero.providerId : null;
-        const href = getProjectHref(project.section as WorkSection, project.slug);
+        const pillarSeg = sectionToPillar[project.section as WorkSection];
+        const href = pillarSeg
+          ? `/work/${pillarSeg}/${encodeURIComponent(project.slug)}`
+          : `/work/${encodeURIComponent(project.slug)}`;
 
         return (
           <Reveal key={project.id}>
@@ -38,14 +40,16 @@ function ProjectGrid({
               href={href}
               className="group block overflow-hidden rounded-xl border border-white/10 bg-black/40 lift-card"
             >
-              <div className="relative h-[240px] w-full overflow-hidden">
+              <div className="relative h-[240px] w-full overflow-hidden image-guard-overlay">
                 {hero?.kind === "VIDEO" && hero.posterKey ? (
                   <>
                     <Image
                       src={getPublicR2Url(hero.posterKey ?? "")}
                       alt={project.title}
                       fill
+                      draggable={false}
                       sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
+                      quality={85}
                       placeholder="blur"
                       blurDataURL={BLUR_DATA}
                       className="object-cover image-zoom"
@@ -80,7 +84,9 @@ function ProjectGrid({
                     src={heroImageUrl}
                     alt={hero?.alt ?? project.title}
                     fill
+                    draggable={false}
                     sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
+                    quality={85}
                     placeholder="blur"
                     blurDataURL={BLUR_DATA}
                     className="object-cover image-zoom"
@@ -119,9 +125,14 @@ function ProjectGrid({
 type SeoServicePageProps = {
   config: SeoServicePageConfig;
   projects: Project[];
+  sectionToPillar: Record<WorkSection, string>;
 };
 
-export default function SeoServicePage({ config, projects }: SeoServicePageProps) {
+export default function SeoServicePage({
+  config,
+  projects,
+  sectionToPillar,
+}: SeoServicePageProps) {
   return (
     <div className="section-pad mx-auto max-w-6xl px-6 lg:px-10">
       <Reveal>
@@ -152,7 +163,7 @@ export default function SeoServicePage({ config, projects }: SeoServicePageProps
               View all work
             </Link>
           </p>
-          <ProjectGrid projects={projects} />
+          <ProjectGrid projects={projects} sectionToPillar={sectionToPillar} />
         </Reveal>
       )}
 
@@ -161,21 +172,6 @@ export default function SeoServicePage({ config, projects }: SeoServicePageProps
         <p className="mt-2 text-sm text-white/70">
           {config.locations.join(", ")}
         </p>
-      </Reveal>
-
-      <Reveal className="mt-12">
-        <div className="rounded-2xl border border-white/10 bg-black/60 p-8">
-          <p className="section-kicker">Next step</p>
-          <h2 className="font-display text-2xl text-white">
-            {config.ctaHeadline}
-          </h2>
-          <p className="mt-3 text-sm text-white/70">{config.ctaSubtext}</p>
-          <div className="mt-6">
-            <Link href="/contact" className="btn btn-solid">
-              Request a quote
-            </Link>
-          </div>
-        </div>
       </Reveal>
     </div>
   );

@@ -1,166 +1,228 @@
-import Link from "next/link";
-import BookingButton from "@/components/BookingButton";
+import AssignedPageBackground from "@/components/AssignedPageBackground";
 import CredibilityBar from "@/components/CredibilityBar";
 import ProcessTimeline from "@/components/ProcessTimeline";
-import { services } from "./data";
+import WebsitePageView from "@/components/WebsitePageView";
+import ServicePackagesSection from "./ServicePackagesSection";
+import { BRAND } from "@/lib/config/brand";
+import { getEditableServicePages } from "@/lib/service-pages";
 import { CREDIBILITY } from "@/lib/config/credibility";
+import { STRUCTURED_DELIVERY } from "@/lib/config/strategicPositioning";
+import { getPublishedWebsitePageBySlug } from "@/lib/website-pages";
+
+export const revalidate = 60;
+
+const additionalServices = [
+  {
+    title: "AI-assisted content systems",
+    body: "Caption starters, metadata structure, content organization, and practical AI workflows that help your visual library move faster across web, search, and social.",
+  },
+  {
+    title: "Website and SEO asset preparation",
+    body: "Image naming, alt-text direction, portfolio selects, and page-ready visual packages for launch campaigns and ongoing site refreshes.",
+  },
+  {
+    title: "Social and campaign delivery kits",
+    body: "Reusable crops, campaign folders, launch copy prompts, and structured handoffs that make posting and repurposing easier for lean teams.",
+  },
+];
 
 export const metadata = {
-  title: "Services · Bright Line Photography",
+  title: `Services · ${BRAND.name}`,
   description:
-    "Commercial photography services for architecture, real estate, and fashion brands. View packages, process, pricing, and FAQs.",
+    "Premium photography with structured delivery—packages for architecture, real estate, and advertising. Process, pricing, and FAQs.",
   alternates: {
     canonical: "/services",
   },
   openGraph: {
-    title: "Services · Bright Line Photography",
+    title: `Services · ${BRAND.name}`,
     description:
-      "Commercial photography services for architecture, real estate, and fashion brands. View packages, process, pricing, and FAQs.",
+      "Premium photography with structured delivery—packages for architecture, real estate, and advertising.",
     url: "/services",
     images: [
       {
         url: "/og-image.svg",
         width: 1200,
         height: 630,
-        alt: "Bright Line Photography",
+        alt: BRAND.name,
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Services · Bright Line Photography",
+    title: `Services · ${BRAND.name}`,
     description:
-      "Commercial photography services for architecture, real estate, and fashion brands. View packages, process, pricing, and FAQs.",
+      "Premium photography with structured delivery—packages for architecture, real estate, and advertising.",
     images: ["/og-image.svg"],
   },
 };
 
-export default function ServicesPage() {
+export default async function ServicesPage() {
+  const [pageOverride, services] = await Promise.all([
+    getPublishedWebsitePageBySlug("services"),
+    getEditableServicePages(),
+  ]);
+
+  if (pageOverride) {
+    // CMS "packages" cards duplicate ServicePackagesSection — keep the live package grid only.
+    const page = {
+      ...pageOverride,
+      blocks: pageOverride.blocks.filter((block) => block.id !== "services_packages"),
+    };
+    return (
+      <>
+        <WebsitePageView page={page} />
+        <div className="section-pad mx-auto max-w-6xl px-6 lg:px-10">
+          <ServicePackagesSection services={services} variant="afterCms" />
+        </div>
+      </>
+    );
+  }
+
   return (
-    <div className="section-pad mx-auto max-w-6xl px-6 lg:px-10">
+    <>
+      <AssignedPageBackground pageKey="services" />
+      <div className="section-pad relative z-[2] mx-auto max-w-6xl px-6 lg:px-10">
       {/* Hero Section */}
       <section className="space-y-4">
-        <p className="text-[0.65rem] uppercase tracking-[0.35em] text-black/50">
+        <p className="text-[0.65rem] uppercase tracking-[0.35em] text-white/60">
           Services
         </p>
-        <h1 className="font-display text-3xl md:text-4xl text-black max-w-3xl text-balance">
-          High-touch production designed for modern brands.
+        <h1 className="font-display text-3xl md:text-4xl text-white max-w-3xl text-balance">
+          Photography built for performance—not just the shoot.
         </h1>
-        <p className="text-base md:text-lg text-black/70 max-w-2xl">
-          From art direction to delivery, we help your team build a visual system
-          that feels consistent, elevated, and ready for scale.
+        <p className="text-base md:text-lg text-white/80 max-w-2xl">
+          Premium capture plus structured delivery: organized assets, SEO-aware preparation, and guidance so your visuals work across web, search, and social.
         </p>
+      </section>
+
+      <section className="mt-12 grid gap-8 rounded-[24px] border border-white/10 bg-white/[0.04] p-6 md:grid-cols-[1.1fr_0.9fr] md:p-8">
+        <div>
+          <p className="text-xs uppercase tracking-[0.35em] text-white/55">
+            Full-service production
+          </p>
+          <h2 className="mt-3 font-display text-2xl text-white">
+            Photography planned around how your team will actually use the images.
+          </h2>
+        </div>
+        <div className="space-y-4 text-sm leading-relaxed text-white/72">
+          <p>
+            BRIGHTLINE Photography provides commercial image production for architecture,
+            real estate, hospitality, interiors, fashion, advertising, and brand campaigns.
+            Each service is shaped around the client&apos;s business goal: launch a property,
+            support leasing, refresh a website, build a campaign, document a designed
+            environment, or create a long-term visual library.
+          </p>
+          <p>
+            The process includes planning, shot-list development, production, editing,
+            retouching direction, organized delivery, and publishing-ready file preparation.
+            The result is not just a set of polished photographs, but a usable asset system
+            your team can deploy across web, search, social, decks, listings, press, and
+            internal marketing.
+          </p>
+        </div>
       </section>
 
       {/* Credibility Stats */}
-      <section className="mt-12 rounded-[24px] border border-black/10 bg-black/5 p-6 md:p-8">
-        <CredibilityBar variant="light" showDescription />
+      <section className="mt-12 rounded-[24px] border border-white/10 bg-white/[0.04] p-6 md:p-8">
+        <CredibilityBar variant="dark" showDescription />
       </section>
 
-      {/* Service Packages */}
-      <section className="mt-16" aria-labelledby="packages">
-        <p className="text-xs uppercase tracking-[0.35em] text-black/50">
-          Packages
+      <ServicePackagesSection services={services} />
+
+      <section className="mt-16" aria-labelledby="additional-services">
+        <p className="text-xs uppercase tracking-[0.35em] text-white/60">
+          Additional services
         </p>
-        <h2 id="packages" className="font-display text-2xl md:text-3xl text-black mt-2">
-          Tailored to your industry
+        <h2 id="additional-services" className="font-display text-2xl md:text-3xl text-white mt-2">
+          Visual systems beyond the shoot
         </h2>
-        <p className="mt-3 text-base text-black/70 max-w-2xl">
-          Each package includes pre-production, on-site capture, and post-production. Scope scales with property size, usage needs, and timeline.
+        <p className="mt-3 max-w-2xl text-base text-white/80">
+          For clients who need more than files, we can prepare assets for publishing,
+          search, social, and AI-assisted organization while keeping all final actions
+          manual and approval-first.
         </p>
-        
-        <div className="mt-8 grid gap-6 md:grid-cols-3">
-          {services.map((service) => (
-            <Link
-              key={service.slug}
-              href={`/services/${service.slug}`}
-              className="group rounded-[24px] border border-black/10 bg-white p-6 shadow-sm transition-all hover:border-black/20 hover:shadow-lg"
-            >
-              <h3 className="font-display text-xl text-black">{service.title}</h3>
-              <p className="mt-3 text-sm text-black/70">{service.summary}</p>
-              
-              <div className="mt-6 border-t border-black/10 pt-4">
-                <p className="text-xs uppercase tracking-[0.28em] text-black/50">
-                  {service.pricing.label}
-                </p>
-                <p className="font-display text-lg text-black">{service.pricing.range}</p>
-              </div>
-              
-              <ul className="mt-4 space-y-2">
-                {service.deliverables.slice(0, 3).map((item) => (
-                  <li key={item} className="flex items-start gap-2 text-sm text-black/60">
-                    <span className="mt-1.5 h-1 w-1 rounded-full bg-black/40" />
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-              
-              <span className="mt-6 inline-flex items-center gap-2 text-xs uppercase tracking-[0.3em] text-black/60 group-hover:text-black transition-colors">
-                View details
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M5 12h14M12 5l7 7-7 7" />
-                </svg>
-              </span>
-            </Link>
+        <div className="mt-8 grid gap-4 md:grid-cols-3">
+          {additionalServices.map((item) => (
+            <div key={item.title} className="rounded-[20px] border border-white/10 bg-white/[0.04] p-5">
+              <h3 className="font-display text-lg text-white">{item.title}</h3>
+              <p className="mt-3 text-sm leading-relaxed text-white/70">{item.body}</p>
+            </div>
           ))}
+        </div>
+      </section>
+
+      <section className="mt-16" aria-labelledby="structured-delivery">
+        <div className="rounded-[24px] border border-white/10 bg-white/[0.04] p-6 md:p-8">
+          <p className="text-xs uppercase tracking-[0.35em] text-white/60" id="structured-delivery">
+            {STRUCTURED_DELIVERY.headline}
+          </p>
+          <p className="mt-3 max-w-2xl text-base text-white/80">{STRUCTURED_DELIVERY.intro}</p>
+          <ul className="mt-6 grid gap-3 sm:grid-cols-2">
+            {STRUCTURED_DELIVERY.bullets.map((line) => (
+              <li key={line} className="flex gap-2 text-sm text-white/80">
+                <span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-white/45" aria-hidden />
+                {line}
+              </li>
+            ))}
+          </ul>
         </div>
       </section>
 
       {/* Process Timeline */}
       <section className="mt-20" aria-labelledby="process">
-        <p className="text-xs uppercase tracking-[0.35em] text-black/50">
+        <p className="text-xs uppercase tracking-[0.35em] text-white/60">
           Process
         </p>
-        <h2 id="process" className="font-display text-2xl md:text-3xl text-black mt-2">
-          From inquiry to delivery
+        <h2 id="process" className="font-display text-2xl md:text-3xl text-white mt-2">
+          Capture to activation
         </h2>
-        <p className="mt-3 text-base text-black/70 max-w-2xl">
-          A streamlined workflow designed for busy marketing teams. We handle the complexity so you can focus on launch.
+        <p className="mt-3 text-base text-white/80 max-w-2xl">
+          A strategic ladder from imagery to outcomes—structured so your team can move from files to launch without friction.
         </p>
         
         <div className="mt-10">
-          <ProcessTimeline variant="light" />
+          <ProcessTimeline variant="dark" />
         </div>
       </section>
 
       {/* Turnaround & Licensing */}
       <section className="mt-20 grid gap-6 md:grid-cols-2" aria-labelledby="turnaround">
-        <div className="rounded-[24px] border border-black/10 bg-white p-6 md:p-8">
-          <p className="text-xs uppercase tracking-[0.28em] text-black/50">
+        <div className="rounded-[24px] border border-white/10 bg-white/[0.04] p-6 md:p-8">
+          <p className="text-xs uppercase tracking-[0.28em] text-white/60">
             Turnaround
           </p>
-          <h3 className="font-display text-xl text-black mt-3">
+          <h3 className="font-display text-xl text-white mt-3">
             Delivery timelines
           </h3>
           <div className="mt-6 space-y-4">
-            <div className="flex justify-between border-b border-black/10 pb-3">
-              <span className="text-sm text-black/70">Proof gallery</span>
-              <span className="text-sm font-medium text-black">{CREDIBILITY.turnaround.proofs}</span>
+            <div className="flex justify-between border-b border-white/10 pb-3">
+              <span className="text-sm text-white/70">Proof gallery</span>
+              <span className="text-sm font-medium text-white">{CREDIBILITY.turnaround.proofs}</span>
             </div>
-            <div className="flex justify-between border-b border-black/10 pb-3">
-              <span className="text-sm text-black/70">Final delivery</span>
-              <span className="text-sm font-medium text-black">{CREDIBILITY.turnaround.finals}</span>
+            <div className="flex justify-between border-b border-white/10 pb-3">
+              <span className="text-sm text-white/70">Final delivery</span>
+              <span className="text-sm font-medium text-white">{CREDIBILITY.turnaround.finals}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-sm text-black/70">Rush delivery</span>
-              <span className="text-sm font-medium text-black">{CREDIBILITY.turnaround.rush}</span>
+              <span className="text-sm text-white/70">Rush delivery</span>
+              <span className="text-sm font-medium text-white">{CREDIBILITY.turnaround.rush}</span>
             </div>
           </div>
         </div>
         
-        <div className="rounded-[24px] border border-black/10 bg-white p-6 md:p-8">
-          <p className="text-xs uppercase tracking-[0.28em] text-black/50">
+        <div className="rounded-[24px] border border-white/10 bg-white/[0.04] p-6 md:p-8">
+          <p className="text-xs uppercase tracking-[0.28em] text-white/60">
             Usage & licensing
           </p>
-          <h3 className="font-display text-xl text-black mt-3">
+          <h3 className="font-display text-xl text-white mt-3">
             What&apos;s included
           </h3>
           <div className="mt-6 grid gap-4 md:grid-cols-2">
             <div>
-              <p className="text-xs uppercase tracking-[0.2em] text-black/50 mb-3">Standard</p>
+              <p className="text-xs uppercase tracking-[0.2em] text-white/55 mb-3">Standard</p>
               <ul className="space-y-2">
                 {CREDIBILITY.licensing.included.map((item) => (
-                  <li key={item} className="flex items-start gap-2 text-sm text-black/70">
+                  <li key={item} className="flex items-start gap-2 text-sm text-white/75">
                     <span className="mt-1 text-emerald-600">✓</span>
                     <span>{item}</span>
                   </li>
@@ -168,27 +230,27 @@ export default function ServicesPage() {
               </ul>
             </div>
             <div>
-              <p className="text-xs uppercase tracking-[0.2em] text-black/50 mb-3">Extended</p>
+              <p className="text-xs uppercase tracking-[0.2em] text-white/55 mb-3">Extended</p>
               <ul className="space-y-2">
                 {CREDIBILITY.licensing.additional.map((item) => (
-                  <li key={item} className="flex items-start gap-2 text-sm text-black/70">
-                    <span className="mt-1 text-black/40">+</span>
+                  <li key={item} className="flex items-start gap-2 text-sm text-white/75">
+                    <span className="mt-1 text-white/40">+</span>
                     <span>{item}</span>
                   </li>
                 ))}
               </ul>
             </div>
           </div>
-          <p className="mt-4 text-xs text-black/50">{CREDIBILITY.licensing.note}</p>
+          <p className="mt-4 text-xs text-white/55">{CREDIBILITY.licensing.note}</p>
         </div>
       </section>
 
       {/* FAQs */}
       <section className="mt-20" aria-labelledby="faqs">
-        <p className="text-xs uppercase tracking-[0.35em] text-black/50">
+        <p className="text-xs uppercase tracking-[0.35em] text-white/60">
           FAQs
         </p>
-        <h2 id="faqs" className="font-display text-2xl md:text-3xl text-black mt-2">
+        <h2 id="faqs" className="font-display text-2xl md:text-3xl text-white mt-2">
           Common questions
         </h2>
         
@@ -196,42 +258,18 @@ export default function ServicesPage() {
           {CREDIBILITY.faqs.map((faq) => (
             <details
               key={faq.question}
-              className="group rounded-[16px] border border-black/10 bg-white p-5 transition-colors hover:border-black/20"
+              className="group rounded-[16px] border border-white/10 bg-white/[0.04] p-5 transition-colors hover:border-white/25"
             >
-              <summary className="cursor-pointer text-sm font-medium text-black list-none flex items-start justify-between gap-4">
+              <summary className="cursor-pointer text-sm font-medium text-white list-none flex items-start justify-between gap-4">
                 <span>{faq.question}</span>
-                <span className="shrink-0 text-black/40 group-open:rotate-45 transition-transform">+</span>
+                <span className="shrink-0 text-white/40 group-open:rotate-45 transition-transform">+</span>
               </summary>
-              <p className="mt-3 text-sm text-black/70 pr-8">{faq.answer}</p>
+              <p className="mt-3 text-sm text-white/70 pr-8">{faq.answer}</p>
             </details>
           ))}
         </div>
       </section>
-
-      {/* CTA Section */}
-      <section className="mt-20 rounded-[32px] border border-white/10 bg-black px-8 py-12 text-white">
-        <div className="flex flex-col gap-8 md:flex-row md:items-center md:justify-between">
-          <div className="max-w-xl">
-            <p className="text-xs uppercase tracking-[0.32em] text-white/60">
-              Next steps
-            </p>
-            <h2 className="font-display text-2xl md:text-3xl text-white mt-2">
-              Ready to start your project?
-            </h2>
-            <p className="mt-3 text-sm text-white/70">
-              Share your project scope, timeline, and goals. We&apos;ll respond within 48 hours with a tailored proposal and availability.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-3">
-            <Link href="/contact?type=inquiry" className="btn btn-light">
-              Request a proposal
-            </Link>
-            <BookingButton className="btn btn-outline-light">
-              Book a call
-            </BookingButton>
-          </div>
-        </div>
-      </section>
     </div>
+    </>
   );
 }

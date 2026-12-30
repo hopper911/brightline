@@ -3,9 +3,279 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
   directUrl = env("DIRECT_URL")
+}
+
+// Studio OS enums (Phase 1)
+enum ProjectStatus {
+  INQUIRY
+  PLANNED
+  SCHEDULED
+  SHOT
+  INGESTING
+  EDITING
+  PROOF_READY
+  CLIENT_REVIEWING
+  FINAL_APPROVED
+  DELIVERED
+  CASE_STUDY_DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum LeadStatus {
+  NEW
+  REVIEWED
+  QUALIFIED
+  FOLLOW_UP_NEEDED
+  PROPOSAL_PENDING
+  WON
+  LOST
+  ARCHIVED
+}
+
+/// Mission Control — lightweight task workflow.
+enum StudioTaskStatus {
+  TODO
+  IN_PROGRESS
+  WAITING
+  DONE
+  CANCELLED
+}
+
+enum StudioTaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum StudioScheduleEventKind {
+  SHOOT
+  DEADLINE
+  REMINDER
+  TRAVEL
+  MEETING
+  REVIEW
+  EDITING
+  INTERNAL
+  DELIVERY
+  OTHER
+}
+
+enum GalleryStatus {
+  DRAFT
+  READY_TO_SEND
+  SENT
+  CLIENT_REVIEWING
+  SELECTIONS_RECEIVED
+  FINALIZED
+  DELIVERED
+  EXPIRED
+  ARCHIVED
+}
+
+enum GalleryType {
+  PROOF
+  SELECTION
+  FINAL_DELIVERY
+  INTERNAL_REVIEW
+}
+
+enum WorkStatus {
+  NOT_STARTED
+  DRAFT
+  AI_DRAFTED
+  HUMAN_EDITED
+  READY_FOR_REVIEW
+  APPROVED
+  PUBLISHED
+  UPDATED
+}
+
+enum MediaVisibility {
+  INTERNAL
+  CLIENT
+  PUBLIC
+}
+
+/// Studio OS Day 6 — asset processing lifecycle (aligns with AssetLifecycleStatus).
+enum StudioMediaProcessingStatus {
+  PENDING
+  UPLOADING
+  UPLOADED
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum MediaOrientation {
+  LANDSCAPE
+  PORTRAIT
+  SQUARE
+  PANORAMIC
+}
+
+enum PaymentStatus {
+  UNPRICED
+  DEPOSIT_DUE
+  PARTIALLY_PAID
+  PAID
+  OVERDUE
+  WRITE_OFF
+}
+
+enum PaymentType {
+  DEPOSIT
+  FINAL
+  OTHER
+}
+
+/// Accountant portal — payment record lifecycle (separate from invoice PaymentStatus).
+enum StudioPaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum AccountingNoteAuthorType {
+  OWNER
+  ACCOUNTANT
+  SYSTEM
+}
+
+/// Reusable invoice line templates (Brightline service catalog).
+enum ServiceTemplateType {
+  PER_IMAGE
+  FLAT
+  HOURLY
+  CANCELLATION
+}
+
+enum StudioInvoiceStatus {
+  DRAFT
+  SENT
+  VIEWED
+  PARTIALLY_PAID
+  PAID
+  FAILED
+  OVERDUE
+  CANCELED
+  VOID
+}
+
+/// Studio OS Day 3 — transactional outbox for external side effects.
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+  DEAD
+}
+
+/// Studio OS Day 3 — media derivative kinds (thumb/web/archive/print/social).
+enum MediaDerivativeKind {
+  THUMB
+  WEB_FULL
+  ARCHIVE
+  PRINT
+  SOCIAL
+}
+
+enum ApprovalKind {
+  GALLERY_SELECTION
+  PACKAGE_FEEDBACK
+  DOCUMENT_SIGNATURE
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CHANGES_REQUESTED
+}
+
+enum ClientFollowUpStatus {
+  NONE
+  NEEDED
+  SCHEDULED
+  DONE
+}
+
+enum ContentStatus {
+  NONE
+  CAPTION_DRAFTED
+  WEBSITE_COPY_DRAFTED
+  READY_TO_POST
+  POSTED
+  REUSABLE
+}
+
+enum DocumentTemplateType {
+  COMMERCIAL_PHOTOGRAPHY_AGREEMENT
+  ARCHITECTURE_REAL_ESTATE_AGREEMENT
+  CORPORATE_PORTRAIT_AGREEMENT
+  IMAGE_LICENSING_AGREEMENT
+  CANCELLATION_RESCHEDULING_AGREEMENT
+  MODEL_RELEASE
+  PROPERTY_RELEASE
+  FINAL_DELIVERY_APPROVAL
+  REVISION_REQUEST
+  OTHER
+}
+
+enum GeneratedDocumentStatus {
+  DRAFT
+  GENERATED
+  SENT
+  VIEWED
+  SIGNED
+  DECLINED
+  EXPIRED
+  ARCHIVED
+}
+
+enum FormTemplateType {
+  PROJECT_INTAKE
+  PRE_SHOOT_QUESTIONNAIRE
+  SHOT_LIST
+  LOCATION_ACCESS
+  DELIVERY_APPROVAL
+  REVISION_REQUEST_FORM
+  TESTIMONIAL_REQUEST
+  OTHER
+}
+
+enum FormFieldType {
+  TEXT
+  TEXTAREA
+  EMAIL
+  PHONE
+  NUMBER
+  DATE
+  CHECKBOX
+  SELECT
+  MULTISELECT
+}
+
+enum FormSubmissionStatus {
+  DRAFT
+  SUBMITTED
+}
+
+enum StudioEmailProvider {
+  SMTP_IMAP
+  RESEND
+}
+
+enum StudioEmailDraftStatus {
+  DRAFT
+  SENT
+  FAILED
 }
 
 model ContactMessage {
@@ -18,52 +288,60 @@ model ContactMessage {
 
 // Portfolio (marketing site)
 model PortfolioCategory {
-  id        String   @id @default(cuid())
-  name      String
-  slug      String   @unique
-  projects  PortfolioProject[]
+  id       String             @id @default(cuid())
+  name     String
+  slug     String             @unique
+  projects PortfolioProject[]
 }
 
 model PortfolioProject {
-  id                  String    @id @default(cuid())
-  title               String
-  slug                String
-  category            String
-  categorySlug        String
-  categoryId          String?
-  location            String?
-  year                String?
-  description         String?
-  coverUrl            String?
-  coverStorageKey     String?
-  coverAlt            String?
-  seoTitle            String?
-  seoDescription      String?
-  ogImageUrl          String?
-  externalGalleryUrl  String?
-  published           Boolean   @default(false)
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
-  categoryRef         PortfolioCategory? @relation(fields: [categoryId], references: [id])
-  images              PortfolioImage[]
+  id                 String             @id @default(cuid())
+  title              String
+  slug               String
+  category           String
+  categorySlug       String
+  /// Optional link to Studio OS public CMS row (`StudioProject.id`).
+  studioProjectId    String?
+  categoryId         String?
+  location           String?
+  year               String?
+  description        String?
+  coverUrl           String?
+  coverStorageKey    String?
+  coverAlt           String?
+  seoTitle           String?
+  seoDescription     String?
+  ogImageUrl         String?
+  externalGalleryUrl String?
+  published          Boolean            @default(false)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  categoryRef        PortfolioCategory? @relation(fields: [categoryId], references: [id])
+  images             PortfolioImage[]
+  StudioProject      StudioProject?     @relation(fields: [studioProjectId], references: [id])
 }
 
 model PortfolioImage {
-  id         String   @id @default(cuid())
+  id         String           @id @default(cuid())
   projectId  String
   url        String
   thumbUrl   String?
   fullUrl    String?
   storageKey String?
+  /// Optional platform asset registry link (Phase 4C). Legacy url/storageKey remain authoritative when unset or flag off.
+  assetId    String?
   alt        String?
-  sortOrder  Int      @default(0)
-  isHero     Boolean  @default(false)
+  sortOrder  Int              @default(0)
+  isHero     Boolean          @default(false)
   project    PortfolioProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  platformAsset PlatformAsset? @relation(fields: [assetId], references: [id], onDelete: SetNull)
+
+  @@index([assetId])
 }
 
 // Client portal
 model Client {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   name      String
   email     String
   company   String?
@@ -72,24 +350,29 @@ model Client {
 }
 
 model Project {
-  id           String    @id @default(cuid())
-  slug         String    @unique
-  title        String
-  description  String?
-  category     String?
-  location     String?
-  year         String?
-  coverUrl     String?
-  featured     Boolean   @default(false)
-  clientId     String?
-  published    Boolean   @default(false)
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-  client       Client?   @relation(fields: [clientId], references: [id])
-  galleries    Gallery[]
-  images       ProjectImage[]
-  tags         ProjectTag[]
-  testimonials Testimonial[]
+  id              String         @id @default(cuid())
+  slug            String         @unique
+  title           String
+  description     String?
+  category        String?
+  location        String?
+  year            String?
+  coverUrl        String?
+  featured        Boolean        @default(false)
+  clientId        String?
+  /// Optional link to canonical Studio OS project record (`StudioProject.id`).
+  studioProjectId String?
+  published       Boolean        @default(false)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  client          Client?        @relation(fields: [clientId], references: [id])
+  studioProject   StudioProject? @relation("ClientPortalProjectToStudioProject", fields: [studioProjectId], references: [id], onDelete: SetNull)
+  galleries       Gallery[]
+  images          ProjectImage[]
+  tags            ProjectTag[]
+  testimonials    Testimonial[]
+
+  @@index([studioProjectId])
 }
 
 model ProjectImage {
@@ -113,6 +396,7 @@ model ProjectTag {
   tagId     String
   project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
   tag       Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
   @@id([projectId, tagId])
 }
 
@@ -147,29 +431,52 @@ model Lead {
   source            String?
   internalNotes     String?
   contactedAt       DateTime?
+  /// Optional link to Studio OS lead record (`StudioLead.id`).
+  studioLeadId      String?   @unique
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
+
+  studioLead StudioLead? @relation("LegacyLeadToStudioLead", fields: [studioLeadId], references: [id], onDelete: SetNull)
+
+  @@index([studioLeadId])
 }
 
 model Gallery {
-  id           String    @id @default(cuid())
-  title        String
-  slug         String    @unique
-  section      String?   // acd, rea, cul, biz, tri
-  description  String?
-  coverUrl     String?
-  clientNotes  String?
-  published    Boolean   @default(false)
-  isFeatured   Boolean   @default(false)
-  sortOrder    Int       @default(0)
-  clientId     String?
-  projectId    String?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-  client       Client?   @relation(fields: [clientId], references: [id])
-  project      Project?  @relation(fields: [projectId], references: [id])
-  images       GalleryImage[]
-  accessTokens GalleryAccessToken[]
+  id              String               @id @default(cuid())
+  title           String
+  slug            String               @unique
+  section         String? // acd, rea, cul, biz, tri
+  description     String?
+  coverUrl        String?
+  clientNotes     String?
+  deliveryDriveLink String?
+  usageGuideText  String?
+  deliveredAt     DateTime?
+  /// Operator-only notes (never exposed on client gallery API).
+  internalNotes   String?
+  published       Boolean              @default(false)
+  isFeatured      Boolean              @default(false)
+  sortOrder       Int                  @default(0)
+  clientId        String?
+  projectId       String?
+  /// Optional link to canonical Studio OS project record (`StudioProject.id`).
+  studioProjectId String?
+  status          GalleryStatus        @default(DRAFT)
+  galleryType     GalleryType          @default(PROOF)
+  sentAt          DateTime?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  client          Client?              @relation(fields: [clientId], references: [id])
+  project         Project?             @relation(fields: [projectId], references: [id])
+  studioProject   StudioProject?       @relation("ClientPortalGalleryToStudioProject", fields: [studioProjectId], references: [id], onDelete: SetNull)
+  images          GalleryImage[]
+  videos          GalleryVideo[]
+  accessTokens    GalleryAccessToken[]
+
+  @@index([studioProjectId])
+  @@index([status])
+  @@index([galleryType])
+  @@index([deliveredAt])
 }
 
 model GalleryImage {
@@ -183,9 +490,34 @@ model GalleryImage {
   sortOrder  Int               @default(0)
   isHero     Boolean           @default(false)
   storageKey String?
-  meta       Json?             // optional: { title?, caption?, keywords? } from Lightroom/EXIF
+  lowResStorageKey String?
+  lowResWidth      Int?
+  lowResHeight     Int?
+  lowResBytes      Int?
+  highResWidth     Int?
+  highResHeight    Int?
+  highResBytes     Int?
+  meta       Json? // optional: { title?, caption?, keywords? } from Lightroom/EXIF
   gallery    Gallery           @relation(fields: [galleryId], references: [id], onDelete: Cascade)
   tags       GalleryImageTag[]
+  selections GalleryImageSelection[]
+  billedOnLineItems StudioInvoiceLineItemMedia[]
+}
+
+model GalleryVideo {
+  id         String   @id @default(cuid())
+  galleryId  String
+  title      String?
+  filename   String?
+  storageKey String
+  posterKey  String?
+  sortOrder  Int      @default(0)
+  allowDownload Boolean @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  gallery    Gallery  @relation(fields: [galleryId], references: [id], onDelete: Cascade)
+
+  @@index([galleryId])
 }
 
 model GalleryImageTag {
@@ -193,53 +525,102 @@ model GalleryImageTag {
   tagId   String
   image   GalleryImage @relation(fields: [imageId], references: [id], onDelete: Cascade)
   tag     Tag          @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
   @@id([imageId, tagId])
 }
 
 model GalleryAccessToken {
-  id            String    @id @default(cuid())
+  id            String             @id @default(cuid())
   codeHash      String
   codeSalt      String
   codeHint      String
   galleryId     String
   label         String?
   expiresAt     DateTime?
-  allowDownload Boolean   @default(false)
+  allowDownload Boolean            @default(false)
   maxDownloads  Int?
-  createdAt     DateTime  @default(now())
+  createdAt     DateTime           @default(now())
   lastUsedAt    DateTime?
-  isActive      Boolean   @default(true)
-  gallery       Gallery   @relation(fields: [galleryId], references: [id], onDelete: Cascade)
+  isActive      Boolean            @default(true)
+  /// When the client submitted proof/final selections (locks further toggles).
+  selectionsSubmittedAt DateTime?
+  gallery       Gallery            @relation(fields: [galleryId], references: [id], onDelete: Cascade)
   accessLogs    GalleryAccessLog[]
   favorites     GalleryFavorite[]
   downloads     GalleryDownload[]
+  selections    GalleryImageSelection[]
+
+  @@index([isActive, codeHint])
 }
 
 model GalleryAccessLog {
-  id        String   @id @default(cuid())
+  id        String              @id @default(cuid())
   tokenId   String?
   action    String?
   imageId   String?
   ip        String?
   userAgent String?
-  createdAt DateTime @default(now())
+  createdAt DateTime            @default(now())
   token     GalleryAccessToken? @relation(fields: [tokenId], references: [id], onDelete: SetNull)
 }
 
 model GalleryFavorite {
-  tokenId   String
-  imageId   String
-  note      String?
-  token     GalleryAccessToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+  tokenId String
+  imageId String
+  note    String?
+  token   GalleryAccessToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+
   @@id([tokenId, imageId])
 }
 
+/// Client proofing / pick selections per access token (distinct from favorites/shortlist).
+model GalleryImageSelection {
+  id        String   @id @default(cuid())
+  tokenId   String
+  imageId   String
+  selected  Boolean  @default(false)
+  /// Future: per-image client notes (optional scaffold).
+  note      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  token GalleryAccessToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+  image GalleryImage       @relation(fields: [imageId], references: [id], onDelete: Cascade)
+
+  @@unique([tokenId, imageId])
+  @@index([tokenId])
+  @@index([imageId])
+}
+
 model GalleryDownload {
-  id       String   @id @default(cuid())
-  tokenId  String
-  imageId  String?
-  type     String?
-  token    GalleryAccessToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+  id      String             @id @default(cuid())
+  tokenId String
+  imageId String?
+  type    String?
+  token   GalleryAccessToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+}
+
+/// Cross-surface client engagement (delivery package + proof gallery) for analytics and future AI summaries.
+model EngagementEvent {
+  id                    String   @id @default(cuid())
+  surface               String
+  eventType             String
+  studioProjectId       String?
+  deliveryPackageId     String?
+  deliveryPackageItemId String?
+  galleryId             String?
+  galleryAccessTokenId  String?
+  imageId               String?
+  durationMs            Int?
+  clickOrder            Int?
+  meta                  Json?
+  createdAt             DateTime @default(now())
+
+  @@index([surface, createdAt])
+  @@index([eventType, createdAt])
+  @@index([studioProjectId, createdAt])
+  @@index([deliveryPackageId, createdAt])
+  @@index([galleryId, createdAt])
 }
 
 // Work system (5-section taxonomy)
@@ -261,42 +642,156 @@ enum VideoProvider {
 }
 
 model WorkProject {
-  id                String    @id @default(cuid())
-  section           WorkSection
-  title             String
-  slug              String
-  summary           String?
-  description       String?
-  location          String?
-  year              Int?
-  published         Boolean   @default(false)
-  isFeatured        Boolean   @default(false)
-  sortOrder         Int       @default(0)
-  heroMediaId       String?
-  heroMedia         MediaAsset?  @relation("HeroMedia", fields: [heroMediaId], references: [id])
-  media             ProjectMedia[]
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  id                  String         @id @default(cuid())
+  section             WorkSection
+  title               String
+  slug                String
+  summary             String?
+  description         String?
+  location            String?
+  year                Int?
+  published           Boolean        @default(false)
+  isFeatured          Boolean        @default(false)
+  sortOrder           Int            @default(0)
+  heroMediaId         String?
+  heroMedia           MediaAsset?    @relation("HeroMedia", fields: [heroMediaId], references: [id])
+  backgroundMediaUrl  String?
+  backgroundPosterUrl String?
+  finalPackageToken      String?   @unique
+  finalPackageExpiresAt  DateTime?
+  attachedInvoiceId      String?
+  clientPdfGeneratedAt DateTime?
+  deliveryPreparedAt  DateTime?
+  media               ProjectMedia[]
+  copyVersions        ProjectCopyVersion[]
+  aiGenerations       AiGeneration[]
+  aiInvocations       AiInvocation[]
+  deliveryPackages    DeliveryPackage[]
+  followUpSchedules   FollowUpSchedule[]
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
   // Case study / SEO fields
-  client            String?
-  projectType       String?
-  scope             String?
-  overviewExtended  String?
+  client              String?
+  projectType         String?
+  scope               String?
+  overviewExtended    String?
   whatWasPhotographed String?
-  visualApproach    String?
-  locationContext   String?
-  whoIsThisFor      String?
-  seoTitle          String?
-  metaDescription   String?
-  ctaCopy           String?
+  visualApproach      String?
+  locationContext     String?
+  whoIsThisFor        String?
+  seoTitle            String?
+  metaDescription     String?
+  ctaCopy             String?
+  /// Editorial CMS (Studio OS)
+  opening             String?
+  context             String?
+  approach            String?
+  highlight           String?
+  execution           String?
+  closing             String?
+  publishedAt         DateTime?
+  tags                String[]       @default([])
+  credits             String?
+  /// Related services block at bottom of case study page
+  relatedServicesEnabled      Boolean  @default(true)
+  relatedServicesIntro        String?
+  relatedServicesLinks        Json?
+  showRelatedContactButton    Boolean  @default(true)
+  /// Present supporting gallery as a cinematic carousel (vs grid). Legacy — prefer galleryBlocks.
+  galleryCarouselEnabled      Boolean  @default(false)
+  /// Ordered carousel/grid blocks over the shared media pool. Empty = legacy flag behavior.
+  galleryBlocks               Json     @default("[]")
+  /// Multi-story chapters (ordered blocks). Empty = classic scalar case study layout.
+  storyChapters               Json     @default("[]")
+  /// Optional link to canonical Studio OS project record (`StudioProject.id`).
+  studioProjectId     String?
+  relatedDesignProjects DesignProject[]
 
   @@unique([section, slug])
   @@index([section])
   @@index([published])
+  @@index([studioProjectId])
+  @@index([attachedInvoiceId])
+}
+
+/// Public Design & Digital portfolio status (do not reuse Studio ProjectStatus).
+enum DesignPortfolioStatus {
+  LIVE_PRODUCT
+  WORKING_MVP
+  INTERACTIVE_PROTOTYPE
+  PRODUCT_CONCEPT
+  INTERNAL_TOOL
+  CLIENT_PROJECT
+  ONGOING
+  ARCHIVED
+}
+
+/// Public graphic design portfolio (parallel to photography Work; gated by design_section:v1).
+model DesignProject {
+  id                     String                 @id @default(cuid())
+  title                  String
+  slug                   String                 @unique
+  summary                String?
+  brief                  String?
+  approach               String?
+  outcome                String?
+  problemStatement       String?
+  year                   Int?
+  yearEnd                Int?
+  clientName             String?
+  role                   String?
+  timelineLabel          String?
+  teamLabel              String?
+  platformLabel          String?
+  toolsLabel             String?
+  industryLabel          String?
+  projectTypeLabel       String?
+  status                 DesignPortfolioStatus  @default(PRODUCT_CONCEPT)
+  disciplines            String[]               @default([])
+  published              Boolean                @default(false)
+  featured               Boolean                @default(false)
+  sortOrder              Int                    @default(0)
+  coverMediaId           String?
+  coverMedia             MediaAsset?            @relation("DesignCover", fields: [coverMediaId], references: [id])
+  /// Ordered specimen / application blocks: { id, imageKey, caption, applicationLabel, sortOrder }
+  specimenBlocks         Json                   @default("[]")
+  /// Structured case-study sections (overview, context, research, goals, etc.)
+  caseStudy              Json                   @default("{}")
+  relatedWorkProjectId   String?
+  relatedWorkProject     WorkProject?           @relation(fields: [relatedWorkProjectId], references: [id], onDelete: SetNull)
+  relatedServicesEnabled Boolean                @default(false)
+  relatedServicesIntro   String?
+  relatedServicesLinks   Json?
+  seoTitle               String?
+  seoDescription         String?
+  ogImageKey             String?
+  publishedAt            DateTime?
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
+
+  @@index([published])
+  @@index([featured, sortOrder])
+  @@index([relatedWorkProjectId])
+  @@index([status])
+}
+
+model ProjectCopyVersion {
+  id         String      @id @default(cuid())
+  projectId  String
+  fieldKey   String
+  oldValue   String?
+  newValue   String?
+  promptMode String
+  tonePreset String?
+  createdAt  DateTime    @default(now())
+  project    WorkProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, fieldKey, createdAt])
+  @@index([projectId, createdAt])
 }
 
 model MediaAsset {
-  id            String    @id @default(cuid())
+  id            String          @id @default(cuid())
   kind          MediaKind
   alt           String?
   width         Int?
@@ -306,28 +801,1196 @@ model MediaAsset {
   provider      VideoProvider?
   providerId    String?
   posterKey     String?
-  createdAt     DateTime  @default(now())
+  createdAt     DateTime        @default(now())
   heroFor       WorkProject[]   @relation("HeroMedia")
   projectMedia  ProjectMedia[]
+  deliveryPackageItems DeliveryPackageItem[]
+  studioHeroFor StudioProject[] @relation("StudioProjectHero")
+  designCoverFor DesignProject[] @relation("DesignCover")
 
   @@index([kind])
 }
 
+/// Studio OS — public project CMS (distinct from client portal `Project` and `/work` `WorkProject`).
+/// Slug is globally unique for future `/work`-style or dedicated routes.
+model StudioProject {
+  id    String @id @default(uuid())
+  title String
+  slug  String @unique
+
+  // Canonical Studio OS linkage (additive; keeps legacy CMS strings)
+  clientId    String?
+  /// Legacy CMS: client name (kept for compatibility with existing UI/content).
+  client      String
+  category    String
+  subcategory String?
+  location    String
+  year        Int
+
+  // Studio OS operational fields (Phase 1)
+  status           ProjectStatus @default(INQUIRY)
+  pillar           String?
+  projectType      String?
+  shootDate        DateTime?
+  /// Billable retouch count (drives PER_IMAGE line generation).
+  totalImages      Int?
+  /// Travel time in hours (drives HOURLY travel line generation).
+  travelTimeHours  Decimal?  @db.Decimal(10, 2)
+  isCancelled      Boolean   @default(false)
+  deliveryDate     DateTime?
+  followUpAt       DateTime?
+  publishingStatus String?
+  summary          String?
+  notes            String?
+  isPublicReady    Boolean       @default(false)
+  /// DocumentTemplateType values that must be SIGNED before scheduling unlocks.
+  requireSignedDocumentTypes Json?
+
+  // Studio OS finance fields (single-user operator tracking; no bank integrations).
+  totalPrice       Decimal       @default(0) @db.Decimal(10, 2)
+  depositAmount    Decimal       @default(0) @db.Decimal(10, 2)
+  amountPaid       Decimal       @default(0) @db.Decimal(10, 2)
+  balanceRemaining Decimal       @default(0) @db.Decimal(10, 2)
+  paymentStatus    PaymentStatus @default(UNPRICED)
+
+  // Manual content pipeline status for marketing reuse.
+  contentStatus     ContentStatus @default(NONE)
+  captionDrafted    Boolean       @default(false)
+  websiteCopyDrafted Boolean      @default(false)
+  contentPosted     Boolean       @default(false)
+  reusableLater     Boolean       @default(false)
+
+  opening   String
+  context   String
+  approach  String
+  highlight String
+  execution String?
+  closing   String
+
+  seoTitle       String?
+  seoDescription String?
+  tags           String[] @default([])
+  credits        String?
+
+  featured    Boolean   @default(false)
+  published   Boolean   @default(false)
+  publishedAt DateTime?
+
+  heroImageId       String?
+  heroImage         MediaAsset?  @relation("StudioProjectHero", fields: [heroImageId], references: [id], onDelete: SetNull)
+  backgroundMediaUrl  String?
+  backgroundPosterUrl String?
+  /// Preferred hero for Studio OS records (`StudioMedia.id`), independent of legacy `MediaAsset`.
+  heroStudioMediaId String?
+  heroStudioMedia   StudioMedia? @relation("StudioProjectHeroStudioMedia", fields: [heroStudioMediaId], references: [id], onDelete: SetNull)
+  gallery           Json         @default("[]")
+  /// Present gallery as a cinematic carousel (vs grid) on the public case study. Legacy — prefer galleryBlocks.
+  galleryCarouselEnabled Boolean @default(false)
+  /// Ordered carousel/grid blocks over the shared gallery pool.
+  galleryBlocks     Json         @default("[]")
+  /// Multi-story chapters (ordered blocks). Empty = classic CMS layout.
+  storyChapters     Json         @default("[]")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  studioClient          StudioClient?       @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  media                 StudioMedia[]
+  galleries             StudioGallery[]
+  payments              StudioPayment[]
+  expenses              StudioExpense[]
+  invoices              StudioInvoice[]
+  analytics             AnalyticsSnapshot[]
+  workCaseStudy         WorkCaseStudy?
+  portfolioProjects     PortfolioProject[]
+  clientPortalProjects  Project[]           @relation("ClientPortalProjectToStudioProject")
+  clientPortalGalleries Gallery[]           @relation("ClientPortalGalleryToStudioProject")
+  StudioLead            StudioLead[]
+  emailThreads          StudioEmailThread[]
+  projectHealthSnapshots ProjectHealthSnapshot[]
+  studioTasks             StudioTask[]
+  studioScheduleEvents    StudioScheduleEvent[]
+  stageHistory            StudioProjectStageHistory[]
+  studioNotifications    StudioNotification[]
+  generatedDocuments     GeneratedDocument[]
+  formSubmissions        FormSubmission[]
+  ledgerAdjustments      AccountingLedgerAdjustment[]
+  accountingNotes        AccountingNote[]
+  studioApprovals        StudioApproval[]
+  studioDeliveryPackages StudioDeliveryPackage[]
+
+  @@index([published])
+  @@index([featured])
+  @@index([clientId])
+  @@index([status])
+  @@index([paymentStatus])
+  @@index([contentStatus])
+  @@index([followUpAt])
+}
+
+/// Daily rollup of deterministic Studio project health scores (Mission Control intelligence).
+model ProjectHealthSnapshot {
+  id                     String   @id @default(cuid())
+  studioProjectId        String
+  dateBucket             DateTime
+  healthScore            Int
+  productionRiskScore  Int
+  deliveryReadinessScore Int
+  profitabilityScore     Int?
+  factors                Json
+  createdAt              DateTime @default(now())
+
+  project StudioProject @relation(fields: [studioProjectId], references: [id], onDelete: Cascade)
+
+  @@unique([studioProjectId, dateBucket])
+  @@index([dateBucket])
+}
+
+model StudioTask {
+  id                    String             @id @default(cuid())
+  title                 String
+  description           String?
+  status                StudioTaskStatus   @default(TODO)
+  priority              StudioTaskPriority @default(MEDIUM)
+  dueAt                 DateTime?
+  assigneeNote          String?
+  labels                String[]           @default([])
+  sortOrder             Int                @default(0)
+  studioProjectId       String?
+  studioClientId        String?
+  parentTaskId          String?
+  studioScheduleEventId String?
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
+
+  project       StudioProject?        @relation(fields: [studioProjectId], references: [id], onDelete: Cascade)
+  client        StudioClient?       @relation(fields: [studioClientId], references: [id], onDelete: SetNull)
+  parent        StudioTask?         @relation("StudioTaskSubtasks", fields: [parentTaskId], references: [id], onDelete: Cascade)
+  subtasks      StudioTask[]        @relation("StudioTaskSubtasks")
+  scheduleEvent StudioScheduleEvent? @relation(fields: [studioScheduleEventId], references: [id], onDelete: SetNull)
+  studioNotifications StudioNotification[]
+
+  @@index([studioProjectId])
+  @@index([studioClientId])
+  @@index([status])
+  @@index([dueAt])
+  @@index([parentTaskId])
+  @@index([studioScheduleEventId])
+}
+
+model StudioScheduleEvent {
+  id                    String                  @id @default(cuid())
+  title                 String
+  description           String?
+  startsAt              DateTime
+  endsAt                DateTime?
+  allDay                Boolean                 @default(false)
+  kind                  StudioScheduleEventKind @default(OTHER)
+  location              String?
+  studioProjectId       String?
+  studioClientId        String?
+  remindAt              DateTime?
+  calendarStatus        String?
+  colorToken            String?
+  googleCalendarEventId String?
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
+
+  project     StudioProject?    @relation(fields: [studioProjectId], references: [id], onDelete: Cascade)
+  client      StudioClient?     @relation(fields: [studioClientId], references: [id], onDelete: SetNull)
+  linkedTasks StudioTask[]
+  notifications StudioNotification[]
+
+  @@index([startsAt])
+  @@index([studioProjectId])
+  @@index([studioClientId])
+}
+
+/// Append-only production stage transitions (StudioProject.status remains source of truth).
+model StudioProjectStageHistory {
+  id                String         @id @default(cuid())
+  studioProjectId   String
+  fromStatus        ProjectStatus?
+  toStatus          ProjectStatus
+  changedAt         DateTime       @default(now())
+  source            String         @default("manual")
+  actorNote         String?
+  metadata          Json?
+
+  project StudioProject @relation(fields: [studioProjectId], references: [id], onDelete: Cascade)
+
+  @@index([studioProjectId, changedAt])
+}
+
+/// In-app Mission Control notifications (email/SMS/automation later).
+model StudioNotification {
+  id                    String    @id @default(cuid())
+  kind                  String
+  title                 String
+  body                  String?
+  readAt                DateTime?
+  createdAt             DateTime  @default(now())
+  studioProjectId       String?
+  studioTaskId          String?
+  studioScheduleEventId String?
+  payload               Json?
+
+  project StudioProject? @relation(fields: [studioProjectId], references: [id], onDelete: Cascade)
+  task    StudioTask?    @relation(fields: [studioTaskId], references: [id], onDelete: Cascade)
+  event   StudioScheduleEvent? @relation(fields: [studioScheduleEventId], references: [id], onDelete: Cascade)
+
+  @@index([readAt])
+  @@index([createdAt])
+  @@index([studioProjectId])
+  @@index([kind])
+}
+
+// Studio OS (internal) — normalized Client record.
+model StudioClient {
+  id                 String   @id @default(cuid())
+  companyName        String
+  primaryContactName String?
+  email              String?
+  phone              String?
+  website            String?
+  industry           String?
+  addressLine1       String?
+  addressLine2       String?
+  city               String?
+  state              String?
+  postalCode         String?
+  country            String?
+  notes              String?
+  followUpStatus     ClientFollowUpStatus @default(NONE)
+  followUpAt         DateTime?
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  projects   StudioProject[]
+  invoices   StudioInvoice[]
+  deliveryPackages DeliveryPackage[]
+  studioGalleries StudioGallery[]
+  studioDeliveryPackages StudioDeliveryPackage[]
+  followUpSchedules FollowUpSchedule[]
+  StudioLead StudioLead[]
+  emailThreads StudioEmailThread[]
+  studioTasks  StudioTask[]
+  studioScheduleEvents StudioScheduleEvent[]
+  generatedDocuments GeneratedDocument[]
+  formSubmissions    FormSubmission[]
+  expenses           StudioExpense[]
+  ledgerAdjustments  AccountingLedgerAdjustment[]
+  accountingNotes    AccountingNote[]
+
+  @@index([companyName])
+  @@index([isActive])
+  @@index([followUpStatus])
+  @@index([followUpAt])
+}
+
+// Studio OS (internal) — manual payment tracking for a single operator.
+model StudioPayment {
+  id           String              @id @default(cuid())
+  projectId    String
+  /// When set, this payment is attributed to a specific invoice (in addition to project rollup).
+  invoiceId    String?
+  amount       Decimal             @db.Decimal(10, 2)
+  date         DateTime            @default(now())
+  type         PaymentType         @default(OTHER)
+  note         String?
+  recordStatus StudioPaymentStatus @default(COMPLETED)
+  paymentMethod String?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  project         StudioProject     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  invoice         StudioInvoice?    @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  accountingNotes AccountingNote[]
+  legalEntityId   String?
+  businessBrandId String?
+  ownershipContext String?
+  legalEntity     LegalEntity?   @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  businessBrand   BusinessBrand? @relation(fields: [businessBrandId], references: [id], onDelete: SetNull)
+  accountingTransactions AccountingTransaction[]
+
+  @@index([date])
+  @@index([projectId, date])
+  @@index([type])
+  @@index([invoiceId])
+  @@index([recordStatus])
+  @@index([legalEntityId])
+  @@index([businessBrandId])
+}
+
+model StudioServiceTemplate {
+  id           String              @id @default(cuid())
+  slug         String              @unique
+  name         String
+  type         ServiceTemplateType
+  defaultPrice Decimal             @db.Decimal(10, 2)
+  /// Optional ceiling (e.g. Photography & Creative Services up to $450).
+  maxPrice     Decimal?            @db.Decimal(10, 2)
+  unitLabel    String
+  isActive     Boolean             @default(true)
+  sortOrder    Int                 @default(0)
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  lineItems StudioInvoiceLineItem[]
+}
+
+model StudioInvoice {
+  id               String              @id @default(cuid())
+  invoiceNumber    Int                 @unique
+  clientId         String
+  projectId        String?
+  status           StudioInvoiceStatus @default(DRAFT)
+  issuedAt         DateTime?
+  dueAt            DateTime?
+  sentAt           DateTime?
+  paidAt           DateTime?
+  deliveryPackageId String?
+  stripeCheckoutSessionId String?
+  stripePaymentIntentId String?
+  stripeCustomerId String?
+  paymentUrl       String?
+  currency         String              @default("usd")
+  subtotal         Decimal             @default(0) @db.Decimal(10, 2)
+  tax              Decimal             @default(0) @db.Decimal(10, 2)
+  discount         Decimal             @default(0) @db.Decimal(10, 2)
+  total            Decimal             @default(0) @db.Decimal(10, 2)
+  amountPaid       Decimal             @default(0) @db.Decimal(10, 2)
+  balanceRemaining Decimal             @default(0) @db.Decimal(10, 2)
+  notes            String?
+  paymentInstructions String?
+  pdfStorageKey    String?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  client    StudioClient      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  project   StudioProject?    @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  deliveryPackage DeliveryPackage? @relation(fields: [deliveryPackageId], references: [id], onDelete: SetNull)
+  lineItems StudioInvoiceLineItem[]
+  payments  StudioPayment[]
+  generatedDocuments GeneratedDocument[]
+  accountingNotes AccountingNote[]
+  legalEntityId   String?
+  businessBrandId String?
+  ownershipContext String?
+  legalEntity     LegalEntity?   @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  businessBrand   BusinessBrand? @relation(fields: [businessBrandId], references: [id], onDelete: SetNull)
+  accountingTransactions AccountingTransaction[]
+
+  @@index([clientId])
+  @@index([projectId])
+  @@index([deliveryPackageId])
+  @@index([legalEntityId])
+  @@index([businessBrandId])
+  @@index([stripeCheckoutSessionId])
+  @@index([stripePaymentIntentId])
+  @@index([stripeCustomerId])
+  @@index([status])
+  @@index([issuedAt])
+  @@index([dueAt])
+}
+
+model StudioInvoiceLineItem {
+  id                String              @id @default(cuid())
+  invoiceId         String
+  serviceTemplateId String?
+  name              String
+  type              ServiceTemplateType
+  unitLabel         String
+  unitPrice         Decimal             @db.Decimal(10, 2)
+  quantity          Decimal             @db.Decimal(10, 2)
+  amount            Decimal             @db.Decimal(10, 2)
+  sortOrder         Int                 @default(0)
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  invoice         StudioInvoice          @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  serviceTemplate StudioServiceTemplate? @relation(fields: [serviceTemplateId], references: [id], onDelete: SetNull)
+  mediaLinks      StudioInvoiceLineItemMedia[]
+
+  @@index([invoiceId, sortOrder])
+}
+
+model AiGeneration {
+  id             String      @id @default(cuid())
+  projectId      String
+  fieldKey       String?
+  generationType String
+  promptMode     String?
+  tonePreset     String?
+  inputBrief     Json?
+  outputText     String?
+  outputJSON     Json?
+  modelUsed      String?
+  createdBy      String?
+  createdAt      DateTime    @default(now())
+  project        WorkProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, generationType, createdAt])
+  @@index([fieldKey])
+}
+
+/// Structured audit log for AI chat calls (ops layer). Opt out with AI_OPS_UNIFIED=0.
+model AiInvocation {
+  id               String    @id @default(cuid())
+  taskType         String
+  promptId         String
+  promptVersion    Int
+  modelUsed        String?
+  entityType       String?
+  entityId         String?
+  projectId        String?
+  workspaceId      String?
+  status           String
+  errorCode        String?
+  latencyMs        Int
+  promptTokens     Int?
+  completionTokens Int?
+  totalTokens      Int?
+  inputHash        String?
+  createdBy        String?
+  createdAt        DateTime  @default(now())
+
+  project WorkProject? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([taskType, createdAt])
+  @@index([projectId, createdAt])
+  @@index([promptId, promptVersion])
+}
+
+model DeliveryPackage {
+  id           String      @id @default(cuid())
+  projectId    String
+  clientId     String?
+  title        String
+  status       String      @default("draft")
+  accessToken  String      @unique
+  expiresAt    DateTime?
+  deliveryDate DateTime?
+  notes        String?
+  /// Client-facing license / usage summary (HTML or plain text).
+  usageRights     String?
+  /// Hero copy on the client delivery page.
+  deliveryMessage String?
+  /// Optional vanity path segment; keep unguessable. Client can use `/delivery/[publicSlug]` → redirects to token URL.
+  publicSlug      String?     @unique
+  manifestJSON Json?
+  marketingExportJSON Json?
+  visualStrategyReportJSON Json?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  project WorkProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  client  StudioClient? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  items   DeliveryPackageItem[]
+  invoices StudioInvoice[]
+  accessLogs PackageAccessLog[]
+  feedback DeliveryPackageItemFeedback[]
+
+  @@index([projectId])
+  @@index([clientId])
+  @@index([status])
+  @@index([deliveryDate])
+}
+
+model DeliveryPackageItem {
+  id                  String          @id @default(cuid())
+  deliveryPackageId   String
+  mediaAssetId        String
+  /// Empty string = primary row per media; export presets use preset id (e.g. `hero_desktop`).
+  variantKey          String          @default("")
+  deliveryGroup       String          @default("archive")
+  usageSuggestion     String?
+  clientFacingCaption String?
+  aiDescription       String?
+  altText             String?
+  imagePurpose        String?
+  sortOrder           Int             @default(0)
+  selectedForDelivery Boolean         @default(true)
+  downloadUrl         String?
+  storageKey          String?
+  downloadCount       Int             @default(0)
+  viewCount           Int             @default(0)
+  totalViewDurationMs Int             @default(0)
+  firstClickOrder     Int?
+  lastClickOrder      Int?
+  performanceScore    Int             @default(0)
+  usageLikelihood     String?
+  performanceRecommendedPlacement String?
+  aiBestUseCase       String?
+  aiUseCaseConfidence Int?
+  aiUseCaseReasoning  String?
+  licensedUsageTypes  String[]        @default([])
+  licensingNotes      String?
+  licenseExpiresAt    DateTime?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  deliveryPackage DeliveryPackage @relation(fields: [deliveryPackageId], references: [id], onDelete: Cascade)
+  mediaAsset      MediaAsset      @relation(fields: [mediaAssetId], references: [id], onDelete: Cascade)
+  accessLogs      PackageAccessLog[]
+  feedback        DeliveryPackageItemFeedback[]
+
+  @@unique([deliveryPackageId, mediaAssetId, variantKey])
+  @@index([deliveryPackageId, deliveryGroup])
+  @@index([mediaAssetId])
+  @@index([selectedForDelivery])
+  @@index([performanceScore])
+  @@index([downloadCount])
+  @@index([aiBestUseCase])
+}
+
+model DeliveryPackageItemFeedback {
+  id                    String              @id @default(cuid())
+  deliveryPackageId     String
+  deliveryPackageItemId String
+  eventType             String
+  comment               String?
+  createdAt             DateTime            @default(now())
+
+  deliveryPackage     DeliveryPackage     @relation(fields: [deliveryPackageId], references: [id], onDelete: Cascade)
+  deliveryPackageItem DeliveryPackageItem @relation(fields: [deliveryPackageItemId], references: [id], onDelete: Cascade)
+
+  @@index([deliveryPackageId, createdAt])
+  @@index([deliveryPackageItemId])
+  @@index([eventType])
+}
+
+model FollowUpSchedule {
+  id          String    @id @default(cuid())
+  projectId   String
+  clientId    String
+  type        String
+  scheduledAt DateTime
+  sentAt      DateTime?
+  status      String    @default("pending")
+  error       String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  project WorkProject  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  client  StudioClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, type])
+  @@index([projectId, status])
+  @@index([clientId])
+  @@index([status, scheduledAt])
+  @@index([scheduledAt])
+}
+
+model PackageAccessLog {
+  id                String          @id @default(cuid())
+  deliveryPackageId String
+  deliveryPackageItemId String?
+  eventType         String
+  durationMs        Int?
+  clickOrder        Int?
+  ipAddress         String?
+  userAgent         String?
+  createdAt         DateTime        @default(now())
+  deliveryPackage   DeliveryPackage @relation(fields: [deliveryPackageId], references: [id], onDelete: Cascade)
+  deliveryPackageItem DeliveryPackageItem? @relation(fields: [deliveryPackageItemId], references: [id], onDelete: SetNull)
+
+  @@index([deliveryPackageId, createdAt])
+  @@index([deliveryPackageItemId])
+  @@index([eventType])
+}
+
+/// Links billed media assets to a specific invoice line (revenue-per-image).
+model StudioInvoiceLineItemMedia {
+  id             String   @id @default(cuid())
+  lineItemId     String
+  studioMediaId  String?
+  galleryImageId String?
+  quantity       Decimal  @default(1) @db.Decimal(10, 2)
+
+  lineItem     StudioInvoiceLineItem @relation(fields: [lineItemId], references: [id], onDelete: Cascade)
+  studioMedia  StudioMedia?          @relation(fields: [studioMediaId], references: [id], onDelete: SetNull)
+  galleryImage GalleryImage?         @relation(fields: [galleryImageId], references: [id], onDelete: SetNull)
+
+  @@unique([lineItemId, studioMediaId])
+  @@unique([lineItemId, galleryImageId])
+  @@index([studioMediaId])
+  @@index([galleryImageId])
+}
+
+// Studio OS (internal) — manual expense tracking with optional receipt link.
+model StudioExpense {
+  id                 String   @id @default(cuid())
+  projectId          String?
+  studioClientId     String?
+  amount             Decimal  @db.Decimal(10, 2)
+  category           String
+  title              String?
+  vendor             String?
+  description        String?
+  note               String?
+  paymentMethod      String?
+  date               DateTime @default(now())
+  receiptPath        String?
+  receiptKey         String?
+  receiptFilename    String?
+  receiptContentType String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  project           StudioProject?      @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  studioClient      StudioClient?        @relation(fields: [studioClientId], references: [id], onDelete: SetNull)
+  accountingNotes   AccountingNote[]
+  accountingReceipts AccountingReceipt[]
+  legalEntityId   String?
+  businessBrandId String?
+  ownershipContext String?
+  legalEntity     LegalEntity?   @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  businessBrand   BusinessBrand? @relation(fields: [businessBrandId], references: [id], onDelete: SetNull)
+  accountingTransactions AccountingTransaction[]
+
+  @@index([date])
+  @@index([projectId, date])
+  @@index([category])
+  @@index([studioClientId])
+  @@index([legalEntityId])
+  @@index([businessBrandId])
+}
+
+// Studio OS (internal) — inbound lead tracking and conversion pointers.
+model StudioLead {
+  id                 String     @id @default(cuid())
+  name               String
+  company            String?
+  email              String
+  phone              String?
+  /// Business attribution (website_contact, admin_manual, etc.). Not unique.
+  inquirySource      String?
+  /// Submission idempotency key (nullable unique). Concurrent-safe duplicate prevention.
+  idempotencyKey     String?    @unique
+  serviceType        String?
+  budgetRange        String?
+  timeline           String?
+  message            String?
+  status             LeadStatus @default(NEW)
+  followUpDate       DateTime?
+  notes              String?
+  convertedClientId  String?
+  convertedProjectId String?
+  /// Optional pointer to legacy `Lead.id` for compatibility during transition.
+  legacyLeadId       String?    @unique
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  convertedClient  StudioClient?  @relation(fields: [convertedClientId], references: [id], onDelete: SetNull)
+  convertedProject StudioProject? @relation(fields: [convertedProjectId], references: [id], onDelete: SetNull)
+  legacyLead       Lead?          @relation("LegacyLeadToStudioLead")
+  emailThreads     StudioEmailThread[]
+  aiExecutions     StudioAiExecution[]
+
+  @@index([status])
+  @@index([followUpDate])
+  @@index([convertedClientId])
+  @@index([convertedProjectId])
+  @@index([inquirySource])
+}
+
+/// Studio OS Day 8 — AI execution + human review (CRM-scoped; not WorkProject AiInvocation).
+enum StudioAiTaskType {
+  INQUIRY_ANALYSIS
+  QUALIFICATION_ASSIST
+  PROJECT_BRIEF
+}
+
+enum StudioAiExecutionStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum StudioAiReviewStatus {
+  PENDING_REVIEW
+  ACCEPTED
+  EDITED
+  REJECTED
+  SUPERSEDED
+}
+
+model StudioAiExecution {
+  id                 String                  @id @default(cuid())
+  leadId             String
+  projectId          String?
+  taskType           StudioAiTaskType
+  provider           String
+  model              String?
+  promptId           String
+  promptVersion      Int
+  schemaVersion      Int                     @default(1)
+  inputFingerprint   String
+  status             StudioAiExecutionStatus @default(PENDING)
+  reviewStatus       StudioAiReviewStatus    @default(PENDING_REVIEW)
+  resultJson         Json?
+  editedJson         Json?
+  acceptedFields     Json?
+  actorId            String?
+  reviewedBy         String?
+  reviewedAt         DateTime?
+  correlationId      String?
+  promptTokens       Int?
+  completionTokens   Int?
+  latencyMs          Int?
+  costEstimateUsd    Decimal?                @db.Decimal(12, 6)
+  errorCategory      String?
+  createdAt          DateTime                @default(now())
+  completedAt        DateTime?
+
+  lead StudioLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId, createdAt])
+  @@index([status])
+  @@index([reviewStatus])
+  @@index([inputFingerprint])
+  @@index([taskType, createdAt])
+}
+
+model StudioEmailAccount {
+  id           String              @id @default(cuid())
+  provider     StudioEmailProvider @default(SMTP_IMAP)
+  emailAddress String
+  displayName  String?
+  smtpHost     String?
+  smtpPort     Int?
+  smtpSecure   Boolean             @default(false)
+  imapHost     String?
+  imapPort     Int?
+  imapSecure   Boolean             @default(true)
+  lastSyncedAt DateTime?
+  isActive     Boolean             @default(true)
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  threads StudioEmailThread[]
+  drafts  StudioEmailDraft[]
+
+  @@index([emailAddress])
+  @@index([isActive])
+  @@index([lastSyncedAt])
+}
+
+model StudioEmailThread {
+  id               String    @id @default(cuid())
+  accountId        String
+  externalThreadId String?
+  subject          String
+  fromName         String?
+  fromEmail        String?
+  toEmails         String[]  @default([])
+  snippet          String?
+  lastMessageAt    DateTime
+  unread           Boolean   @default(false)
+  triagedAt        DateTime?
+  matchedClientId  String?
+  matchedLeadId    String?
+  matchedProjectId String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  account        StudioEmailAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  matchedClient  StudioClient?      @relation(fields: [matchedClientId], references: [id], onDelete: SetNull)
+  matchedLead    StudioLead?        @relation(fields: [matchedLeadId], references: [id], onDelete: SetNull)
+  matchedProject StudioProject?     @relation(fields: [matchedProjectId], references: [id], onDelete: SetNull)
+  messages       StudioEmailMessage[]
+
+  @@unique([accountId, externalThreadId])
+  @@index([accountId, lastMessageAt])
+  @@index([unread])
+  @@index([matchedClientId])
+  @@index([matchedLeadId])
+  @@index([matchedProjectId])
+}
+
+model StudioEmailMessage {
+  id                String    @id @default(cuid())
+  threadId          String
+  providerMessageId String?
+  fromName          String?
+  fromEmail         String?
+  toEmails          String[]  @default([])
+  ccEmails          String[]  @default([])
+  subject           String?
+  snippet           String?
+  textPreview       String?
+  direction         String    @default("inbound")
+  isUnread          Boolean   @default(false)
+  sentAt            DateTime?
+  receivedAt        DateTime?
+  createdAt         DateTime  @default(now())
+
+  thread StudioEmailThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@unique([threadId, providerMessageId])
+  @@index([threadId])
+  @@index([fromEmail])
+  @@index([receivedAt])
+}
+
+model StudioEmailDraft {
+  id        String                 @id @default(cuid())
+  accountId String
+  fromEmail String?
+  toEmail   String
+  subject   String
+  text      String
+  html      String?
+  entityType String?
+  entityId   String?
+  status    StudioEmailDraftStatus @default(DRAFT)
+  error     String?
+  sentAt    DateTime?
+  createdAt DateTime               @default(now())
+  updatedAt DateTime               @updatedAt
+
+  account StudioEmailAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([status])
+  @@index([entityType, entityId])
+}
+
+// Studio OS (internal) — media records tied to canonical StudioProject and R2 keys.
+model StudioMedia {
+  id                     String            @id @default(cuid())
+  projectId              String
+  filename               String
+  filenameBase           String
+  /// Nullable until source object is verified (PENDING/UPLOADING).
+  r2KeyFull              String?
+  r2KeyThumb             String?
+  /// Nullable until source object is verified.
+  urlFull                String?
+  urlThumb               String?
+  mimeType               String?
+  byteSize               Int?
+  /// SHA-256 hex of source bytes; unique per project when set (idempotent ingest).
+  contentSha256          String?
+  width                  Int?
+  height                 Int?
+  orientation            MediaOrientation?
+  captureAt              DateTime?
+  altText                String?
+  description            String?
+  tagsCsv                String?
+  visibility             MediaVisibility   @default(INTERNAL)
+  processingStatus       StudioMediaProcessingStatus @default(PENDING)
+  processingAttempts     Int               @default(0)
+  processingError        String?
+  lastProcessedAt        DateTime?
+  uploadBatchId          String?
+  isHeroCandidate        Boolean           @default(false)
+  isHeroSelected         Boolean           @default(false)
+  isApprovedForWork      Boolean           @default(false)
+  isApprovedForPortfolio Boolean           @default(false)
+  isFeatured             Boolean           @default(false)
+  sequenceNumber         Int?
+  aiLabels               Json?
+  qualityScore           Decimal?
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
+
+  project                StudioProject        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  galleryLinks           StudioGalleryMedia[]
+  workLinks              WorkMedia[]
+  heroForProjects        StudioProject[]      @relation("StudioProjectHeroStudioMedia")
+  heroForWorkCaseStudies WorkCaseStudy[]      @relation("WorkCaseStudyHeroStudioMedia")
+  billedOnLineItems      StudioInvoiceLineItemMedia[]
+  derivatives            StudioMediaDerivative[]
+  deliveryPackageItems   StudioDeliveryPackageItem[]
+
+  @@unique([projectId, contentSha256])
+  @@index([projectId])
+  @@index([visibility])
+  @@index([processingStatus])
+  @@index([uploadBatchId])
+  @@index([isApprovedForWork])
+  @@index([isApprovedForPortfolio])
+  @@index([isFeatured])
+}
+
+// Studio OS (internal) — client delivery / proofing galleries.
+model StudioGallery {
+  id                     String        @id @default(cuid())
+  projectId              String
+  clientId               String?
+  title                  String
+  galleryType            GalleryType
+  status                 GalleryStatus @default(DRAFT)
+  revision               Int           @default(1)
+  accessCode             String?       @unique
+  passwordHash           String?
+  sentAt                 DateTime?
+  publishedAt            DateTime?
+  expiresAt              DateTime?
+  selectionsSubmittedAt  DateTime?
+  clientFeedback         String?
+  notes                  String?
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @updatedAt
+
+  project StudioProject        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  client  StudioClient?        @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  media   StudioGalleryMedia[]
+  deliveryPackages StudioDeliveryPackage[]
+
+  @@index([projectId])
+  @@index([clientId])
+  @@index([status])
+  @@index([galleryType])
+  @@index([sentAt])
+  @@index([expiresAt])
+}
+
+// Studio OS (internal) — join table for gallery ordering + selection state.
+model StudioGalleryMedia {
+  id             String   @id @default(cuid())
+  galleryId      String
+  mediaId        String
+  sortOrder      Int      @default(0)
+  /// none | selected | rejected
+  selectionState String?
+  feedback       String?
+  createdAt      DateTime @default(now())
+
+  gallery StudioGallery @relation(fields: [galleryId], references: [id], onDelete: Cascade)
+  media   StudioMedia   @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@unique([galleryId, mediaId])
+  @@index([galleryId, sortOrder])
+  @@index([mediaId])
+}
+
+/// Studio OS Day 7 — delivery packages for approved StudioMedia (not WorkProject DeliveryPackage).
+enum StudioDeliveryStatus {
+  DRAFT
+  READY
+  PUBLISHED
+  ARCHIVED
+}
+
+model StudioDeliveryPackage {
+  id              String               @id @default(cuid())
+  studioProjectId String
+  studioClientId  String?
+  galleryId       String?
+  galleryRevision Int?
+  title           String
+  status          StudioDeliveryStatus @default(DRAFT)
+  accessToken     String               @unique
+  publishedAt     DateTime?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  project StudioProject              @relation(fields: [studioProjectId], references: [id], onDelete: Cascade)
+  client  StudioClient?              @relation(fields: [studioClientId], references: [id], onDelete: SetNull)
+  gallery StudioGallery?             @relation(fields: [galleryId], references: [id], onDelete: SetNull)
+  items   StudioDeliveryPackageItem[]
+
+  @@index([studioProjectId])
+  @@index([studioClientId])
+  @@index([galleryId])
+  @@index([status])
+}
+
+model StudioDeliveryPackageItem {
+  id                    String   @id @default(cuid())
+  studioDeliveryPackageId String
+  studioMediaId         String
+  sortOrder             Int      @default(0)
+  createdAt             DateTime @default(now())
+
+  package StudioDeliveryPackage @relation(fields: [studioDeliveryPackageId], references: [id], onDelete: Cascade)
+  media   StudioMedia           @relation(fields: [studioMediaId], references: [id], onDelete: Cascade)
+
+  @@unique([studioDeliveryPackageId, studioMediaId])
+  @@index([studioMediaId])
+}
+
+// Studio OS (internal) — long-form case study tied 1:1 to canonical StudioProject.
+model WorkCaseStudy {
+  id              String     @id @default(cuid())
+  projectId       String     @unique
+  slug            String     @unique
+  title           String
+  subtitle        String?
+  heroMediaId     String?
+  summary         String?
+  businessContext String?
+  approach        String?
+  outcome         String?
+  seoTitle        String?
+  seoDescription  String?
+  status          WorkStatus @default(NOT_STARTED)
+  publishedAt     DateTime?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  project   StudioProject       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  heroMedia StudioMedia?        @relation("WorkCaseStudyHeroStudioMedia", fields: [heroMediaId], references: [id], onDelete: SetNull)
+  media     WorkMedia[]
+  analytics AnalyticsSnapshot[]
+
+  @@index([status])
+  @@index([publishedAt])
+}
+
+model WorkMedia {
+  id        String   @id @default(cuid())
+  workId    String
+  mediaId   String
+  sortOrder Int      @default(0)
+  isHero    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  work  WorkCaseStudy @relation(fields: [workId], references: [id], onDelete: Cascade)
+  media StudioMedia   @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@unique([workId, mediaId])
+  @@index([workId, sortOrder])
+  @@index([mediaId])
+}
+
+model AnalyticsSnapshot {
+  id                   String   @id @default(cuid())
+  dateBucket           DateTime
+  pagePath             String
+  pageType             String
+  projectId            String?
+  workId               String?
+  views                Int      @default(0)
+  users                Int      @default(0)
+  avgEngagementSeconds Float?
+  sourceMedium         String?
+  conversions          Int      @default(0)
+  notes                String?
+  createdAt            DateTime @default(now())
+
+  project StudioProject? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  work    WorkCaseStudy? @relation(fields: [workId], references: [id], onDelete: SetNull)
+
+  @@index([dateBucket])
+  @@index([pageType])
+  @@index([projectId])
+  @@index([workId])
+}
+
+model AutomationRun {
+  id           String    @id @default(cuid())
+  workflowName String
+  status       String
+  triggerType  String?
+  entityType   String?
+  entityId     String?
+  message      String?
+  startedAt    DateTime
+  finishedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([workflowName])
+  @@index([status])
+  @@index([startedAt])
+}
+
+model AutomationRule {
+  id           String   @id @default(cuid())
+  name         String
+  isEnabled    Boolean  @default(true)
+  triggerEvent String
+  notes        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([isEnabled])
+  @@index([triggerEvent])
+}
+
+model ProjectTemplate {
+  id                       String   @id @default(cuid())
+  name                     String
+  pillar                   String
+  defaultFields            Json
+  defaultTags              String[] @default([])
+  defaultDeliveryStructure Json
+  defaultAISettings        Json
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  @@index([pillar])
+  @@index([name])
+}
+
 model ProjectMedia {
-  projectId  String
-  mediaId    String
-  sortOrder  Int       @default(0)
-  project    WorkProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  media      MediaAsset  @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+  projectId            String
+  mediaId              String
+  sortOrder            Int         @default(0)
+  recommendedPlacement String?
+  confidenceScore      Int?
+  reason               String?
+  deliveryGroup        String?
+  usageSuggestion      String?
+  clientFacingCaption  String?
+  aiDescription        String?
+  fileFormat           String?
+  imagePurpose         String?
+  selectedForDelivery  Boolean     @default(false)
+  project              WorkProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  media                MediaAsset  @relation(fields: [mediaId], references: [id], onDelete: Cascade)
 
   @@id([projectId, mediaId])
   @@index([projectId, sortOrder])
+  @@index([projectId, recommendedPlacement])
+  @@index([projectId, deliveryGroup])
+  @@index([projectId, selectedForDelivery])
 }
 
 model SiteSetting {
   key       String   @id
   value     String?
   updatedAt DateTime @updatedAt
+}
+
+/// Shared cross-instance API rate-limit counters (Neon-backed; Upstash preferred when configured).
+model RateLimitBucket {
+  key     String   @id
+  count   Int      @default(0)
+  resetAt DateTime
+
+  @@index([resetAt])
+}
+
+/// Site-wide background video catalog (BBH-style chrome; not Work/Gallery videos).
+model SiteBackgroundVideo {
+  id            String   @id @default(cuid())
+  title         String
+  slug          String   @unique
+  storageKey    String
+  /// Optional lighter encode for future use; playback prefers storageKey in v1.
+  webStorageKey String?
+  posterKey     String?
+  sortOrder     Int      @default(0)
+  width         Int?
+  height        Int?
+  bytes         Int?
+  durationSec   Int?
+  enabled       Boolean  @default(true)
+  /// At most one row should be isActive=true for site-wide Live playback.
+  isActive      Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([isActive, enabled])
+  @@index([sortOrder])
 }
 
 model Inquiry {
@@ -341,4 +2004,1569 @@ model Inquiry {
   location    String?
   timeline    String?
   createdAt   DateTime @default(now())
+}
+
+// ─── Contracts & Forms Studio ───────────────────────────────────────────────
+
+model DocumentTemplate {
+  id             String               @id @default(cuid())
+  title          String
+  type           DocumentTemplateType @default(OTHER)
+  description    String?
+  contentHtml    String
+  contentJson    Json?
+  variables      Json                 @default("[]")
+  version        Int                  @default(1)
+  isActive       Boolean              @default(true)
+  createdByLabel String?
+  genAiEnabled      Boolean @default(false)
+  genAiSystemPrompt String?
+  genAiUserPrompt   String?
+  genAiModel        String?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  documents GeneratedDocument[]
+
+  @@index([type])
+  @@index([isActive])
+}
+
+model GeneratedDocument {
+  id                String                  @id @default(cuid())
+  templateId        String
+  studioClientId    String
+  studioProjectId   String?
+  studioInvoiceId   String?
+  title             String
+  status            GeneratedDocumentStatus @default(DRAFT)
+  contentHtml       String
+  variablesSnapshot Json                    @default("{}")
+  draftPdfKey       String?
+  signedPdfKey      String?
+  clientToken       String                  @unique
+  sentAt            DateTime?
+  viewedAt          DateTime?
+  signedAt          DateTime?
+  expiresAt         DateTime?
+  declinedAt        DateTime?
+  archivedAt        DateTime?
+  templateVersion   Int                     @default(1)
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+
+  template      DocumentTemplate    @relation(fields: [templateId], references: [id])
+  studioClient  StudioClient        @relation(fields: [studioClientId], references: [id])
+  studioProject StudioProject?      @relation(fields: [studioProjectId], references: [id], onDelete: SetNull)
+  studioInvoice StudioInvoice?      @relation(fields: [studioInvoiceId], references: [id], onDelete: SetNull)
+  signature     DocumentSignature?
+  auditLogs     DocumentAuditLog[]
+
+  @@index([studioClientId])
+  @@index([studioProjectId])
+  @@index([studioInvoiceId])
+  @@index([status])
+  @@index([createdAt])
+  @@index([signedAt])
+  @@index([expiresAt])
+}
+
+model DocumentSignature {
+  id              String   @id @default(cuid())
+  documentId      String   @unique
+  signerName      String
+  signerEmail     String
+  consentAccepted Boolean
+  signedAt        DateTime @default(now())
+  ipAddress       String?
+  userAgent       String?
+  documentVersion Int
+  createdAt       DateTime @default(now())
+
+  document GeneratedDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+}
+
+model FormTemplate {
+  id          String           @id @default(cuid())
+  title       String
+  type        FormTemplateType @default(OTHER)
+  description String?
+  isActive    Boolean          @default(true)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  fields      FormField[]
+  submissions FormSubmission[]
+
+  @@index([type])
+  @@index([isActive])
+}
+
+model FormField {
+  id                 String        @id @default(cuid())
+  formTemplateId     String
+  label              String
+  fieldType          FormFieldType @default(TEXT)
+  placeholder        String?
+  required           Boolean       @default(false)
+  options            Json?
+  sortOrder          Int           @default(0)
+  mapsToProjectField String?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  formTemplate FormTemplate          @relation(fields: [formTemplateId], references: [id], onDelete: Cascade)
+  values       FormSubmissionValue[]
+
+  @@index([formTemplateId, sortOrder])
+}
+
+model FormSubmission {
+  id              String               @id @default(cuid())
+  formTemplateId  String
+  studioClientId  String
+  studioProjectId String?
+  status          FormSubmissionStatus @default(DRAFT)
+  submittedAt     DateTime?
+  clientToken     String               @unique
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  formTemplate  FormTemplate          @relation(fields: [formTemplateId], references: [id])
+  studioClient  StudioClient          @relation(fields: [studioClientId], references: [id])
+  studioProject StudioProject?        @relation(fields: [studioProjectId], references: [id], onDelete: SetNull)
+  values        FormSubmissionValue[]
+  auditLogs     DocumentAuditLog[]
+
+  @@index([studioClientId])
+  @@index([studioProjectId])
+  @@index([status])
+}
+
+model FormSubmissionValue {
+  id           String   @id @default(cuid())
+  submissionId String
+  fieldId      String
+  value        String
+  createdAt    DateTime @default(now())
+
+  submission FormSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  field      FormField      @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+
+  @@unique([submissionId, fieldId])
+  @@index([submissionId, fieldId])
+}
+
+model DocumentAuditLog {
+  id               String   @id @default(cuid())
+  documentId       String?
+  formSubmissionId String?
+  actorType        String
+  action           String
+  metadata         Json?
+  ipAddress        String?
+  userAgent        String?
+  createdAt        DateTime @default(now())
+
+  document       GeneratedDocument? @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  formSubmission FormSubmission?    @relation(fields: [formSubmissionId], references: [id], onDelete: Cascade)
+
+  @@index([documentId, createdAt])
+  @@index([formSubmissionId, createdAt])
+  @@index([action, createdAt])
+}
+
+// ─── Accountant portal ───────────────────────────────────────────────────────
+
+model AccountantAccess {
+  id              String    @id @default(cuid())
+  email           String    @unique
+  passwordHash    String
+  isActive        Boolean   @default(true)
+  accessExpiresAt DateTime?
+  lastLoginAt     DateTime?
+  totpSecret      String?
+  createdById     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  createdBy         AccountantAccess?  @relation("AccountantCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAccountants AccountantAccess[] @relation("AccountantCreatedBy")
+  permissions       AccountantPermission?
+  notes             AccountingNote[]
+  receipts          AccountingReceipt[]
+  documents         AccountingDocument[]
+  auditLogs         AccountantAuditLog[]
+  sessionVersion    Int       @default(0)
+  totpEnabled       Boolean   @default(false)
+  revokedAt         DateTime?
+  entityGrants      AccountantEntityGrant[]
+  invitations       AccountantInvitation[]
+  requests          AccountantRequest[]
+  requestMessages   AccountantRequestMessage[]
+  sessions          AccountantSession[]
+
+  @@index([isActive])
+  @@index([accessExpiresAt])
+}
+
+/// Server-side accountant session. `id` is the SHA-256 of the session identifier carried in the cookie.
+model AccountantSession {
+  id                 String    @id
+  accountantAccessId String
+  createdAt          DateTime  @default(now())
+  lastSeenAt         DateTime  @default(now())
+  expiresAt          DateTime
+  revokedAt          DateTime?
+
+  accountantAccess AccountantAccess @relation(fields: [accountantAccessId], references: [id], onDelete: Cascade)
+
+  @@index([accountantAccessId])
+  @@index([expiresAt])
+}
+
+/// Server-side owner session. `id` is the SHA-256 of the session identifier carried in the cookie.
+model AdminSession {
+  id            String    @id
+  createdAt     DateTime  @default(now())
+  lastSeenAt    DateTime  @default(now())
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  revokedReason String?
+  mfaVerified   Boolean   @default(false)
+
+  @@index([expiresAt])
+}
+
+/// Owner authenticator factor. Enforcement at login is controlled separately by ADMIN_MFA_ENFORCED.
+model AdminMfaFactor {
+  id                 String    @id @default(cuid())
+  secretEncrypted    String
+  enabledAt          DateTime?
+  lastUsedStep       Int?
+  recoveryCodeHashes Json      @default("[]")
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+}
+
+model AccountantPermission {
+  id                       String  @id @default(cuid())
+  accountantAccessId       String  @unique
+  canViewInvoices          Boolean @default(true)
+  canViewPayments          Boolean @default(true)
+  canViewExpenses          Boolean @default(true)
+  canViewTransactions      Boolean @default(true)
+  canUploadReceipts        Boolean @default(true)
+  canExportReports         Boolean @default(true)
+  canDownloadDocuments     Boolean @default(true)
+  canAddAccountingNotes    Boolean @default(true)
+  canViewProjectFinancials Boolean @default(false)
+  canEditExpenseCategories Boolean @default(false)
+  canCreateExpenses        Boolean @default(false)
+  canEditExpenses          Boolean @default(false)
+
+  accountantAccess AccountantAccess @relation(fields: [accountantAccessId], references: [id], onDelete: Cascade)
+}
+
+model AccountingLedgerAdjustment {
+  id              String   @id @default(cuid())
+  ledgerType      String
+  amount          Decimal  @db.Decimal(10, 2)
+  description     String
+  category        String?
+  transactionDate DateTime @default(now())
+  studioProjectId String?
+  studioClientId  String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  studioProject   StudioProject?   @relation(fields: [studioProjectId], references: [id], onDelete: SetNull)
+  studioClient    StudioClient?    @relation(fields: [studioClientId], references: [id], onDelete: SetNull)
+  accountingNotes AccountingNote[]
+  legalEntityId   String?
+  businessBrandId String?
+  ownershipContext String?
+  legalEntity     LegalEntity?   @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  businessBrand   BusinessBrand? @relation(fields: [businessBrandId], references: [id], onDelete: SetNull)
+
+  @@index([transactionDate])
+  @@index([legalEntityId])
+  @@index([businessBrandId])
+  @@index([studioProjectId])
+  @@index([studioClientId])
+  @@index([ledgerType])
+}
+
+model AccountingNote {
+  id                 String                   @id @default(cuid())
+  body               String
+  authorType         AccountingNoteAuthorType
+  accountantAccessId String?
+  isOwnerActor       Boolean                  @default(false)
+  studioInvoiceId    String?
+  studioExpenseId    String?
+  studioPaymentId    String?
+  studioProjectId    String?
+  studioClientId     String?
+  ledgerAdjustmentId String?
+  createdAt          DateTime                 @default(now())
+  updatedAt          DateTime                 @updatedAt
+
+  accountantAccess AccountantAccess?            @relation(fields: [accountantAccessId], references: [id], onDelete: SetNull)
+  studioInvoice    StudioInvoice?               @relation(fields: [studioInvoiceId], references: [id], onDelete: Cascade)
+  studioExpense    StudioExpense?               @relation(fields: [studioExpenseId], references: [id], onDelete: Cascade)
+  studioPayment    StudioPayment?               @relation(fields: [studioPaymentId], references: [id], onDelete: Cascade)
+  studioProject    StudioProject?               @relation(fields: [studioProjectId], references: [id], onDelete: Cascade)
+  studioClient     StudioClient?                @relation(fields: [studioClientId], references: [id], onDelete: Cascade)
+  ledgerAdjustment AccountingLedgerAdjustment?  @relation(fields: [ledgerAdjustmentId], references: [id], onDelete: Cascade)
+
+  @@index([studioInvoiceId])
+  @@index([studioExpenseId])
+  @@index([studioPaymentId])
+  @@index([studioProjectId])
+  @@index([studioClientId])
+  @@index([createdAt])
+}
+
+model AccountingReceipt {
+  id                     String   @id @default(cuid())
+  fileName               String
+  r2Key                  String   @unique
+  mimeType               String
+  sizeBytes              Int
+  studioExpenseId        String?
+  uploadedByAccountantId String?
+  createdAt              DateTime @default(now())
+
+  studioExpense          StudioExpense?     @relation(fields: [studioExpenseId], references: [id], onDelete: SetNull)
+  uploadedByAccountant   AccountantAccess?  @relation(fields: [uploadedByAccountantId], references: [id], onDelete: SetNull)
+  legalEntityId   String?
+  businessBrandId String?
+  legalEntity     LegalEntity?   @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  businessBrand   BusinessBrand? @relation(fields: [businessBrandId], references: [id], onDelete: SetNull)
+
+  @@index([studioExpenseId])
+  @@index([legalEntityId])
+  @@index([uploadedByAccountantId])
+  @@index([createdAt])
+}
+
+model AccountingDocument {
+  id                      String    @id @default(cuid())
+  title                   String
+  kind                    String
+  dateRangeStart          DateTime?
+  dateRangeEnd            DateTime?
+  r2Key                   String?
+  mimeType                String    @default("text/csv")
+  sizeBytes               Int?
+  generatedByAccountantId String?
+  createdAt               DateTime  @default(now())
+
+  generatedByAccountant AccountantAccess? @relation(fields: [generatedByAccountantId], references: [id], onDelete: SetNull)
+  legalEntityId   String?
+  businessBrandId String?
+  legalEntity     LegalEntity?   @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  businessBrand   BusinessBrand? @relation(fields: [businessBrandId], references: [id], onDelete: SetNull)
+
+  @@index([kind])
+  @@index([createdAt])
+  @@index([legalEntityId])
+}
+
+model AccountantAuditLog {
+  id                String   @id @default(cuid())
+  actorType         String
+  actorAccountantId String?
+  actorOwner        Boolean  @default(false)
+  action            String
+  entityType        String?
+  entityId          String?
+  metadata          Json?
+  ipAddress         String?
+  userAgent         String?
+  createdAt         DateTime @default(now())
+
+  actorAccountant AccountantAccess? @relation(fields: [actorAccountantId], references: [id], onDelete: SetNull)
+
+  @@index([actorAccountantId, createdAt])
+  @@index([action, createdAt])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
+// --- Platform domain (additive migration; no FKs to legacy tables yet) ---
+
+model PlatformTenant {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  auditEvents PlatformAuditEvent[]
+  assets      PlatformAsset[]
+  jobs        PlatformJob[]
+  memberships PlatformMembership[]
+
+  @@map("platform_tenants")
+}
+
+enum PlatformStorageProvider {
+  R2
+}
+
+enum PlatformAssetVisibility {
+  PUBLIC
+  PRIVATE
+}
+
+/// Platform media registry (Phase 4A) — stable asset identity separate from domain models like MediaAsset / GalleryImage.
+model PlatformAsset {
+  id         String                  @id @default(cuid())
+  tenantId   String
+  provider   PlatformStorageProvider   @default(R2)
+  /// Logical vault id (brightline | mirotech-site) for MediaObjectRef resolution — not a storage migration path.
+  vault      String
+  bucket     String
+  objectKey  String
+  filename   String?
+  mimeType   String?
+  visibility PlatformAssetVisibility   @default(PRIVATE)
+  metadata   Json?
+  createdAt  DateTime                @default(now())
+  updatedAt  DateTime                @updatedAt
+
+  tenant PlatformTenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  portfolioImages PortfolioImage[]
+
+  @@unique([provider, bucket, objectKey])
+  @@index([tenantId, createdAt])
+  @@map("platform_assets")
+}
+
+model PlatformAuditEvent {
+  id           String   @id @default(cuid())
+  tenantId     String?
+  tenantSlug   String
+  actorType    String
+  actorId      String?
+  action       String
+  resourceType String?
+  resourceId   String?
+  metadata     Json?
+  createdAt    DateTime @default(now())
+
+  tenant PlatformTenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+
+  @@index([tenantSlug, createdAt])
+  @@index([action, createdAt])
+  @@index([resourceType, resourceId])
+  @@index([createdAt])
+  @@map("platform_audit_events")
+}
+
+/// Durable platform background jobs (Phase 7B).
+model PlatformJob {
+  id             String    @id @default(cuid())
+  tenantId       String?
+  tenantSlug     String
+  type           String
+  status         String
+  payload        Json
+  attempts       Int       @default(0)
+  idempotencyKey String?   @unique
+  errorSummary   String?
+  createdAt      DateTime  @default(now())
+  startedAt      DateTime?
+  completedAt    DateTime?
+  failedAt       DateTime?
+
+  tenant PlatformTenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+
+  @@index([tenantSlug, status, createdAt])
+  @@index([type, status])
+  @@map("platform_jobs")
+}
+
+enum PlatformUserStatus {
+  ACTIVE
+  INVITED
+  DISABLED
+}
+
+enum PlatformMembershipRole {
+  OWNER
+  ADMIN
+  EDITOR
+  VIEWER
+}
+
+/// Central platform user identity (Phase 8A) — additive; legacy auth unchanged.
+model PlatformUser {
+  id        String             @id @default(cuid())
+  email     String?            @unique
+  name      String?
+  status    PlatformUserStatus @default(ACTIVE)
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  memberships PlatformMembership[]
+  legacyLinks PlatformLegacyIdentityLink[]
+
+  @@map("platform_users")
+}
+
+/// Tenant membership — one PlatformUser may belong to brightline and mirotech.
+model PlatformMembership {
+  id        String                 @id @default(cuid())
+  userId    String
+  tenantId  String
+  role      PlatformMembershipRole @default(VIEWER)
+  createdAt DateTime               @default(now())
+  updatedAt DateTime               @updatedAt
+
+  user   PlatformUser   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant PlatformTenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, tenantId])
+  @@index([tenantId, role])
+  @@map("platform_memberships")
+}
+
+/// Optional bridge from legacy auth identities to PlatformUser (explicit opt-in).
+model PlatformLegacyIdentityLink {
+  id          String   @id @default(cuid())
+  userId      String
+  legacyKind  String
+  legacyRefId String?
+  createdAt   DateTime @default(now())
+
+  user PlatformUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([legacyKind, legacyRefId])
+  @@index([userId])
+  @@map("platform_legacy_identity_links")
+}
+
+/// Single-use SSO exchange nonces (Phase 8C) — replay protection for cross-domain staff SSO.
+model PlatformSsoExchangeNonce {
+  id         String    @id @default(cuid())
+  nonce      String    @unique
+  audience   String
+  issuer     String
+  userId     String
+  consumedAt DateTime  @default(now())
+  expiresAt  DateTime
+
+  @@index([expiresAt])
+  @@index([audience, consumedAt])
+  @@map("platform_sso_exchange_nonces")
+}
+
+/// Studio OS Day 3 — transactional outbox (docs/ADR-005). Day 9: idempotency + lease.
+model DomainOutbox {
+  id             String       @id @default(cuid())
+  eventType      String
+  schemaVersion  Int          @default(1)
+  aggregateType  String
+  aggregateId    String
+  correlationId  String
+  causationId    String?
+  /// Stable key for at-least-once publish dedupe (unique when set).
+  idempotencyKey String?      @unique
+  payload        Json
+  status         OutboxStatus @default(PENDING)
+  attempts       Int          @default(0)
+  nextAttemptAt  DateTime?
+  leaseUntil     DateTime?
+  lastError      String?
+  createdAt      DateTime     @default(now())
+  processedAt    DateTime?
+
+  automationRuns StudioAutomationRun[]
+
+  @@index([status, nextAttemptAt])
+  @@index([aggregateType, aggregateId])
+  @@index([correlationId])
+  @@index([eventType, createdAt])
+}
+
+/// Studio OS Day 9 — per-workflow automation execution (one event → N runs).
+enum StudioAutomationRunStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+  RETRY_SCHEDULED
+  DEAD_LETTER
+  CANCELLED
+}
+
+model StudioAutomationRun {
+  id               String                     @id @default(cuid())
+  outboxEventId    String
+  workflowId       String
+  workflowVersion  Int                        @default(1)
+  status           StudioAutomationRunStatus  @default(PENDING)
+  attemptCount     Int                        @default(0)
+  maxAttempts      Int                        @default(5)
+  /// Unique per event+workflow — prevents duplicate successful side effects.
+  idempotencyKey   String                     @unique
+  startedAt        DateTime?
+  completedAt      DateTime?
+  nextRetryAt      DateTime?
+  leaseUntil       DateTime?
+  lastErrorCategory String?
+  resultMeta       Json?
+  correlationId    String?
+  createdAt        DateTime                   @default(now())
+  updatedAt        DateTime                   @updatedAt
+
+  outboxEvent DomainOutbox @relation(fields: [outboxEventId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextRetryAt])
+  @@index([workflowId, createdAt])
+  @@index([outboxEventId])
+  @@index([correlationId])
+}
+
+/// Studio OS Day 11 — durable webhook replay protection (survives restarts / multi-worker).
+model StudioWebhookReplay {
+  id         String   @id @default(cuid())
+  scope      String
+  eventId    String
+  receivedAt DateTime @default(now())
+  /// Optional correlation for ops (never store signature secrets).
+  meta       Json?
+
+  @@unique([scope, eventId])
+  @@index([receivedAt])
+}
+
+/// Studio OS Day 11 — durable outbound integration delivery idempotency.
+model StudioIntegrationDelivery {
+  id             String   @id @default(cuid())
+  channel        String
+  idempotencyKey String   @unique
+  status         String   @default("DELIVERED")
+  resultMeta     Json?
+  createdAt      DateTime @default(now())
+
+  @@index([channel, createdAt])
+}
+
+/// Studio OS Day 3 — derivative object keys for a StudioMedia row.
+model StudioMediaDerivative {
+  id        String              @id @default(cuid())
+  mediaId   String
+  kind      MediaDerivativeKind
+  r2Key     String
+  width     Int?
+  height    Int?
+  bytes     Int?
+  createdAt DateTime            @default(now())
+
+  media StudioMedia @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@unique([mediaId, kind])
+  @@index([r2Key])
+}
+
+/// Studio OS Day 3 — unified approval record (gallery/package/document).
+model StudioApproval {
+  id              String         @id @default(cuid())
+  kind            ApprovalKind
+  status          ApprovalStatus @default(PENDING)
+  projectId       String?
+  galleryId       String?
+  galleryRevision Int?
+  packageId       String?
+  actorType       String
+  actorId         String?
+  /// Concurrent-safe duplicate prevention for submit/decide retries.
+  idempotencyKey  String?        @unique
+  payload         Json?
+  createdAt       DateTime       @default(now())
+  decidedAt       DateTime?
+
+  project StudioProject? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, status])
+  @@index([galleryId])
+  @@index([packageId])
+}
+
+// ─── Business, accounting & compliance center ────────────────────────────────
+
+enum LegalStructure {
+  UNDECIDED
+  PRE_FORMATION
+  SOLE_PROPRIETORSHIP
+  SINGLE_MEMBER_LLC
+  MULTI_MEMBER_LLC
+  CORPORATION
+  PARTNERSHIP
+}
+
+enum FormationStatus {
+  PROPOSED
+  PREPARING
+  SUBMITTED
+  REGISTERED
+  ACTIVE
+  SUSPENDED
+  DISSOLVED
+}
+
+enum ChecklistApplicability {
+  REQUIRED
+  NOT_APPLICABLE
+  AWAITING_PROFESSIONAL_REVIEW
+}
+
+enum ChecklistItemStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  BLOCKED
+}
+
+enum RegistrationStatus {
+  PLANNED
+  PREPARING
+  SUBMITTED
+  PENDING
+  ACTIVE
+  EXPIRED
+  REJECTED
+  WITHDRAWN
+}
+
+enum FinancialAccountType {
+  BUSINESS_CHECKING
+  BUSINESS_SAVINGS
+  CREDIT_CARD
+  PAYMENT_PROCESSOR
+  LOAN
+  OWNER_CONTRIBUTION
+  HISTORICAL_PERSONAL
+}
+
+enum FinancialAccountStatus {
+  ACTIVE
+  CLOSED
+  HISTORICAL
+}
+
+enum AccountingTransactionType {
+  INCOME
+  EXPENSE
+  REFUND
+  TRANSFER
+  OWNER_CONTRIBUTION
+  OWNER_DISTRIBUTION
+  LOAN_PAYMENT
+  EQUIPMENT_PURCHASE
+  STARTUP_EXPENSE
+  REIMBURSEMENT
+  PAYMENT_PROCESSING_FEE
+}
+
+enum TransactionReviewStatus {
+  UNREVIEWED
+  NEEDS_REVIEW
+  REVIEWED
+  QUESTION
+}
+
+enum ReconciliationStatus {
+  UNRECONCILED
+  RECONCILED
+  DISPUTED
+}
+
+enum OwnershipContext {
+  UNASSIGNED
+  PRE_FORMATION
+  PERSONAL_HISTORICAL
+  ENTITY
+}
+
+enum ImportBatchStatus {
+  UPLOADED
+  MAPPED
+  PREVIEWED
+  CONFIRMED
+  CANCELLED
+}
+
+enum DocumentCategory {
+  CORPORATE_RECORDS
+  GOVERNMENT_REGISTRATIONS
+  ACCOUNTING
+  BANKING
+  TAX_DOCUMENTATION
+  LEGAL
+  ASSETS
+  ACCOUNTANT_CORRESPONDENCE
+  PERSONAL_TAX
+}
+
+enum DocumentStorageStatus {
+  QUARANTINED
+  AVAILABLE
+  REJECTED
+  ARCHIVED
+}
+
+/// Malware scan disposition of the exact bytes identified by scannedSha256.
+enum DocumentScanStatus {
+  NOT_SCANNED
+  CLEAN
+  INFECTED
+  FAILED
+  UNAVAILABLE
+}
+
+enum DocumentReviewStatus {
+  NOT_REVIEWED
+  IN_REVIEW
+  REVIEWED
+  NEEDS_CHANGES
+}
+
+enum TaxPreparationStatus {
+  NOT_STARTED
+  COLLECTING_DOCUMENTS
+  UNDER_REVIEW
+  MISSING_INFORMATION
+  READY_FOR_ACCOUNTANT
+  ACCOUNTANT_COMPLETED
+  FILED
+  ARCHIVED
+}
+
+enum ComplianceStatus {
+  OPEN
+  IN_PROGRESS
+  COMPLETED
+  AWAITING_PROFESSIONAL_REVIEW
+  NOT_APPLICABLE
+}
+
+enum AccountantRequestType {
+  MISSING_RECEIPT
+  UNCLEAR_EXPENSE_CLASSIFICATION
+  MISSING_BANK_STATEMENT
+  UNRECONCILED_TRANSACTION
+  MISSING_REGISTRATION_DOCUMENT
+  TAX_CLARIFICATION
+  HISTORICAL_EXPENSE_VERIFICATION
+}
+
+enum AccountantRequestStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING_ON_OWNER
+  RESOLVED
+  CLOSED
+}
+
+enum AssetDepreciationReviewStatus {
+  NOT_REVIEWED
+  AWAITING_ACCOUNTANT
+  REVIEWED
+}
+
+model LegalEntity {
+  id                     String          @id @default(cuid())
+  proposedName           String
+  verifiedLegalName      String?
+  description            String?
+  industry               String?
+  website                String?
+  formationJurisdiction  String?
+  formationDate          DateTime?
+  legalStructure         LegalStructure  @default(UNDECIDED)
+  formationStatus        FormationStatus @default(PROPOSED)
+  registrationIdentifier String?
+  maskedEin              String?
+  contactEmail           String?
+  contactPhone           String?
+  fiscalYearStartMonth   Int             @default(1)
+  isDemonstration        Boolean         @default(false)
+  registrationVerifiedAt DateTime?
+  registrationVerifiedBy String?
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+
+  brandAssignments       BusinessBrandAssignment[]
+  owners                 BusinessOwner[]
+  registeredAgents       RegisteredAgent[]
+  addresses              BusinessAddress[]
+  registrations          BusinessRegistration[]
+  taxProfile             BusinessTaxProfile?
+  changes                BusinessProfileChange[]
+  checklistItems         FormationChecklistItem[]
+  financialAccounts      FinancialAccount[]
+  transactions           AccountingTransaction[]
+  assets                 BusinessAsset[]
+  documents              BusinessDocument[]
+  taxYears               TaxYearWorkspace[]
+  obligations            ComplianceObligation[]
+  accountantGrants       AccountantEntityGrant[]
+  accountantRequests     AccountantRequest[]
+  exportPackages         AccountingExportPackage[]
+  importBatches          TransactionImportBatch[]
+  invoices               StudioInvoice[]
+  payments               StudioPayment[]
+  expenses               StudioExpense[]
+  ledgerAdjustments      AccountingLedgerAdjustment[]
+  receipts               AccountingReceipt[]
+  accountingDocuments    AccountingDocument[]
+
+  @@index([formationStatus])
+  @@index([proposedName])
+}
+
+model BusinessBrand {
+  id              String   @id @default(cuid())
+  name            String
+  slug            String   @unique
+  description     String?
+  industry        String?
+  website         String?
+  services        String?
+  isDemonstration Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  assignments          BusinessBrandAssignment[]
+  transactions         AccountingTransaction[]
+  financialAccounts    FinancialAccount[]
+  assets               BusinessAsset[]
+  documents            BusinessDocument[]
+  checklistItems       FormationChecklistItem[]
+  registrations        BusinessRegistration[]
+  accountantGrants     AccountantEntityGrant[]
+  accountantRequests   AccountantRequest[]
+  exportPackages       AccountingExportPackage[]
+  obligations          ComplianceObligation[]
+  importBatches        TransactionImportBatch[]
+  invoices             StudioInvoice[]
+  payments             StudioPayment[]
+  expenses             StudioExpense[]
+  ledgerAdjustments    AccountingLedgerAdjustment[]
+  receipts             AccountingReceipt[]
+  accountingDocuments  AccountingDocument[]
+
+  @@index([name])
+}
+
+model BusinessBrandAssignment {
+  id            String    @id @default(cuid())
+  brandId       String
+  legalEntityId String
+  effectiveFrom DateTime  @default(now())
+  effectiveTo   DateTime?
+  note          String?
+  createdAt     DateTime  @default(now())
+
+  brand       BusinessBrand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  legalEntity LegalEntity   @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+
+  @@index([brandId, effectiveTo])
+  @@index([legalEntityId])
+}
+
+model BusinessOwner {
+  id               String   @id @default(cuid())
+  legalEntityId    String
+  name             String
+  role             String?
+  ownershipPercent Decimal? @db.Decimal(5, 2)
+  notes            String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  legalEntity LegalEntity @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+
+  @@index([legalEntityId])
+}
+
+model RegisteredAgent {
+  id            String   @id @default(cuid())
+  legalEntityId String
+  name          String
+  organization  String?
+  addressLine1  String?
+  addressLine2  String?
+  city          String?
+  region        String?
+  postalCode    String?
+  country       String?  @default("US")
+  isCurrent     Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  legalEntity LegalEntity @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+
+  @@index([legalEntityId])
+}
+
+model BusinessAddress {
+  id            String   @id @default(cuid())
+  legalEntityId String
+  kind          String   @default("MAILING")
+  addressLine1  String
+  addressLine2  String?
+  city          String?
+  region        String?
+  postalCode    String?
+  country       String?  @default("US")
+  isCurrent     Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  legalEntity LegalEntity @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+
+  @@index([legalEntityId])
+}
+
+model BusinessTaxProfile {
+  id                     String   @id @default(cuid())
+  legalEntityId          String   @unique
+  taxClassification      String?
+  verificationStatus     String   @default("UNVERIFIED")
+  accountingMethodStatus String   @default("UNDETERMINED")
+  fiscalYearStartMonth   Int      @default(1)
+  notes                  String?
+  verifiedAt             DateTime?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  legalEntity LegalEntity @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+}
+
+model BusinessProfileChange {
+  id            String   @id @default(cuid())
+  legalEntityId String?
+  brandId       String?
+  field         String
+  previousValue String?
+  newValue      String?
+  changedBy     String   @default("owner")
+  createdAt     DateTime @default(now())
+
+  legalEntity LegalEntity? @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+
+  @@index([legalEntityId, createdAt])
+  @@index([brandId, createdAt])
+}
+
+model FormationChecklistItem {
+  id            String                 @id @default(cuid())
+  legalEntityId String?
+  brandId       String?
+  key           String
+  label         String
+  jurisdiction  String?
+  applicability ChecklistApplicability @default(AWAITING_PROFESSIONAL_REVIEW)
+  status        ChecklistItemStatus    @default(NOT_STARTED)
+  officialUrl   String?
+  notes         String?
+  sortOrder     Int                    @default(0)
+  completedAt   DateTime?
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
+
+  legalEntity LegalEntity?   @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  brand       BusinessBrand? @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@index([legalEntityId, sortOrder])
+  @@index([brandId])
+}
+
+model BusinessRegistration {
+  id                 String                 @id @default(cuid())
+  legalEntityId      String
+  brandId            String?
+  registrationType   String
+  governmentAgency   String?
+  jurisdiction       String
+  applicability      ChecklistApplicability @default(AWAITING_PROFESSIONAL_REVIEW)
+  status             RegistrationStatus     @default(PLANNED)
+  referenceNumber    String?
+  filingDate         DateTime?
+  effectiveDate      DateTime?
+  expirationDate     DateTime?
+  renewalDeadline    DateTime?
+  filingCost         Decimal?               @db.Decimal(12, 2)
+  officialWebsite    String?
+  assignedOwner      String?
+  accountantReview   String?
+  attorneyReview     String?
+  verified           Boolean                @default(false)
+  verificationDate   DateTime?
+  verifiedBy         String?
+  internalNotes      String?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  legalEntity LegalEntity                     @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  brand       BusinessBrand?                  @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  history     BusinessRegistrationStatusEvent[]
+  documents   BusinessDocument[]
+
+  @@index([legalEntityId, status])
+  @@index([jurisdiction])
+  @@index([renewalDeadline])
+  @@index([status])
+}
+
+model BusinessRegistrationStatusEvent {
+  id             String              @id @default(cuid())
+  registrationId String
+  fromStatus     RegistrationStatus?
+  toStatus       RegistrationStatus
+  note           String?
+  actor          String              @default("owner")
+  createdAt      DateTime            @default(now())
+
+  registration BusinessRegistration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+
+  @@index([registrationId, createdAt])
+}
+
+model FinancialAccount {
+  id               String                 @id @default(cuid())
+  nickname         String
+  institution      String?
+  accountType      FinancialAccountType
+  legalEntityId    String?
+  brandId          String?
+  currency         String                 @default("USD")
+  maskedIdentifier String?
+  openingDate      DateTime?
+  status           FinancialAccountStatus @default(ACTIVE)
+  notes            String?
+  lastReconciledAt DateTime?
+  reconciliationNotes String?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  legalEntity  LegalEntity?            @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  brand        BusinessBrand?          @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  transactions AccountingTransaction[]
+  importBatches TransactionImportBatch[]
+  documents    BusinessDocument[]
+
+  @@index([legalEntityId])
+  @@index([brandId])
+  @@index([status])
+}
+
+model ExpenseCategory {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  accountantRecommendation String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  transactions AccountingTransaction[]
+  assets       BusinessAsset[]
+
+  @@index([isActive, sortOrder])
+}
+
+model AccountingTransaction {
+  id                   String                    @id @default(cuid())
+  transactionDate      DateTime
+  amount               Decimal                   @db.Decimal(14, 2)
+  currency             String                    @default("USD")
+  type                 AccountingTransactionType
+  financialAccountId   String?
+  counterparty         String?
+  legalEntityId        String?
+  brandId              String?
+  projectId            String?
+  invoiceId            String?
+  paymentId            String?
+  expenseId            String?
+  categoryId           String?
+  businessPurpose      String?
+  taxAmount            Decimal?                  @db.Decimal(14, 2)
+  reviewStatus         TransactionReviewStatus   @default(UNREVIEWED)
+  reconciliationStatus ReconciliationStatus      @default(UNRECONCILED)
+  importSource         String                    @default("MANUAL")
+  importBatchId        String?
+  importFingerprint    String?
+  ownershipContext     OwnershipContext          @default(UNASSIGNED)
+  provenanceNote       String?
+  /// Linked records that duplicate an invoice payment or expense are excluded from totals.
+  countsTowardTotals   Boolean                   @default(true)
+  classificationQuestion String?
+  notes                String?
+  transferPairId       String?
+  createdAt            DateTime                  @default(now())
+  updatedAt            DateTime                  @updatedAt
+
+  financialAccount FinancialAccount?       @relation(fields: [financialAccountId], references: [id], onDelete: SetNull)
+  legalEntity      LegalEntity?            @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  brand            BusinessBrand?          @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  category         ExpenseCategory?        @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  invoice          StudioInvoice?          @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  payment          StudioPayment?          @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  expense          StudioExpense?          @relation(fields: [expenseId], references: [id], onDelete: SetNull)
+  importBatch      TransactionImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
+  documents        BusinessDocument[]
+  assets           BusinessAsset[]
+
+  @@unique([financialAccountId, importFingerprint])
+  @@index([transactionDate])
+  @@index([legalEntityId, transactionDate])
+  @@index([brandId, transactionDate])
+  @@index([type])
+  @@index([reviewStatus])
+  @@index([reconciliationStatus])
+  @@index([ownershipContext])
+  @@index([invoiceId])
+  @@index([paymentId])
+  @@index([expenseId])
+}
+
+model TransactionImportBatch {
+  id                 String            @id @default(cuid())
+  fileName           String
+  sourceType         String
+  storageKey         String?
+  financialAccountId String?
+  legalEntityId      String?
+  brandId            String?
+  ownershipContext   OwnershipContext  @default(PRE_FORMATION)
+  status             ImportBatchStatus @default(UPLOADED)
+  headers            Json?
+  columnMapping      Json?
+  rowCount           Int               @default(0)
+  importedCount      Int               @default(0)
+  duplicateCount     Int               @default(0)
+  invalidCount       Int               @default(0)
+  fileHash           String
+  scanStatus         DocumentScanStatus @default(NOT_SCANNED)
+  scannedSha256      String?
+  scannedAt          DateTime?
+  createdAt          DateTime          @default(now())
+  confirmedAt        DateTime?
+  updatedAt          DateTime          @updatedAt
+
+  financialAccount FinancialAccount?      @relation(fields: [financialAccountId], references: [id], onDelete: SetNull)
+  legalEntity      LegalEntity?           @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  brand            BusinessBrand?         @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  rows             TransactionImportRow[]
+  transactions     AccountingTransaction[]
+
+  @@index([fileHash])
+  @@index([status])
+  @@index([financialAccountId])
+}
+
+model TransactionImportRow {
+  id              String   @id @default(cuid())
+  batchId         String
+  rowNumber       Int
+  raw             Json
+  normalizedDate  DateTime?
+  normalizedAmount Decimal? @db.Decimal(14, 2)
+  description     String?
+  fingerprint     String?
+  validationError String?
+  isDuplicate     Boolean  @default(false)
+  missingInfo     String?
+  importedTransactionId String?
+  createdAt       DateTime @default(now())
+
+  batch TransactionImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@unique([batchId, rowNumber])
+  @@index([fingerprint])
+}
+
+model BusinessAsset {
+  id                       String                        @id @default(cuid())
+  name                     String
+  assetType                String
+  purchaseDate             DateTime?
+  purchasePrice            Decimal?                      @db.Decimal(14, 2)
+  vendor                   String?
+  brandId                  String?
+  legalEntityId            String?
+  manufacturer             String?
+  model                    String?
+  serialNumber             String?
+  businessUsePercent       Decimal?                      @db.Decimal(5, 2)
+  condition                String?
+  disposalDate             DateTime?
+  disposalProceeds         Decimal?                      @db.Decimal(14, 2)
+  depreciationReviewStatus AssetDepreciationReviewStatus @default(NOT_REVIEWED)
+  categoryId               String?
+  transactionId            String?
+  notes                    String?
+  createdAt                DateTime                   @default(now())
+  updatedAt                DateTime                   @updatedAt
+
+  brand       BusinessBrand?         @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  legalEntity LegalEntity?           @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  category    ExpenseCategory?       @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  transaction AccountingTransaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+  documents   BusinessDocument[]
+
+  @@index([legalEntityId])
+  @@index([brandId])
+  @@index([assetType])
+}
+
+model BusinessDocument {
+  id                  String                @id @default(cuid())
+  title               String
+  category            DocumentCategory
+  legalEntityId       String?
+  brandId             String?
+  taxYear             Int?
+  transactionId       String?
+  registrationId      String?
+  assetId             String?
+  financialAccountId  String?
+  requestId           String?
+  storageKey          String
+  fileName            String
+  mimeType            String
+  sizeBytes           Int
+  sha256              String?
+  storageStatus       DocumentStorageStatus @default(QUARANTINED)
+  quarantineReason    String?
+  scanStatus          DocumentScanStatus    @default(NOT_SCANNED)
+  scannedSha256       String?
+  scannedAt           DateTime?
+  reviewStatus        DocumentReviewStatus  @default(NOT_REVIEWED)
+  restricted          Boolean               @default(false)
+  sharedWithAccountant Boolean              @default(false)
+  expiresAt           DateTime?
+  renewalReminderAt   DateTime?
+  retentionPolicy     String?
+  archivedAt          DateTime?
+  currentVersion      Int                   @default(1)
+  uploadedBy          String                @default("owner")
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+
+  legalEntity      LegalEntity?           @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  brand            BusinessBrand?         @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  transaction      AccountingTransaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+  registration     BusinessRegistration?  @relation(fields: [registrationId], references: [id], onDelete: SetNull)
+  asset            BusinessAsset?         @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  financialAccount FinancialAccount?      @relation(fields: [financialAccountId], references: [id], onDelete: SetNull)
+  request          AccountantRequest?     @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  versions         BusinessDocumentVersion[]
+  accessLogs       BusinessDocumentAccessLog[]
+
+  @@unique([storageKey])
+  @@index([legalEntityId, category])
+  @@index([brandId])
+  @@index([taxYear])
+  @@index([title])
+  @@index([storageStatus])
+  @@index([transactionId])
+  @@index([registrationId])
+}
+
+model BusinessDocumentVersion {
+  id         String   @id @default(cuid())
+  documentId String
+  version    Int
+  storageKey String
+  fileName   String
+  mimeType   String
+  sizeBytes  Int
+  sha256        String?
+  scanStatus    DocumentScanStatus @default(NOT_SCANNED)
+  scannedSha256 String?
+  scannedAt     DateTime?
+  uploadedBy String   @default("owner")
+  createdAt  DateTime @default(now())
+
+  document BusinessDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, version])
+}
+
+model BusinessDocumentAccessLog {
+  id           String   @id @default(cuid())
+  documentId   String
+  actorType    String
+  actorId      String?
+  action       String
+  createdAt    DateTime @default(now())
+
+  document BusinessDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId, createdAt])
+}
+
+model TaxYearWorkspace {
+  id                     String               @id @default(cuid())
+  legalEntityId          String?
+  taxYear                Int
+  periodStart            DateTime
+  periodEnd              DateTime
+  accountingMethodStatus String               @default("UNDETERMINED")
+  status                 TaxPreparationStatus @default(NOT_STARTED)
+  filingConfirmation     String?
+  accountantReportNotes  String?
+  notes                  String?
+  createdAt              DateTime             @default(now())
+  updatedAt              DateTime             @updatedAt
+
+  legalEntity LegalEntity? @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+
+  @@unique([legalEntityId, taxYear])
+  @@index([taxYear])
+  @@index([status])
+}
+
+model ComplianceObligation {
+  id                String                 @id @default(cuid())
+  title             String
+  legalEntityId     String?
+  brandId           String?
+  jurisdiction      String?
+  obligationType    String
+  applicability     ChecklistApplicability @default(AWAITING_PROFESSIONAL_REVIEW)
+  officialReference String?
+  dueDate           DateTime?
+  recurrence        String                 @default("NONE")
+  assignedPerson    String?
+  status            ComplianceStatus       @default(OPEN)
+  evidenceDocumentId String?
+  lastVerifiedAt    DateTime?
+  reminderDaysBefore Int?
+  notes             String?
+  completedAt       DateTime?
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+
+  legalEntity LegalEntity?   @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  brand       BusinessBrand? @relation(fields: [brandId], references: [id], onDelete: SetNull)
+
+  @@index([dueDate])
+  @@index([status])
+  @@index([legalEntityId])
+}
+
+model AccountantEntityGrant {
+  id                 String   @id @default(cuid())
+  accountantAccessId String
+  legalEntityId      String?
+  brandId            String?
+  includeUnassigned  Boolean  @default(false)
+  createdAt          DateTime @default(now())
+
+  accountantAccess AccountantAccess @relation(fields: [accountantAccessId], references: [id], onDelete: Cascade)
+  legalEntity      LegalEntity?     @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+  brand            BusinessBrand?   @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@index([accountantAccessId])
+  @@index([legalEntityId])
+  @@index([brandId])
+}
+
+model AccountantInvitation {
+  id                 String    @id @default(cuid())
+  email              String
+  tokenHash          String    @unique
+  accountantAccessId String?
+  legalEntityIds     Json?
+  brandIds           Json?
+  expiresAt          DateTime
+  acceptedAt         DateTime?
+  revokedAt          DateTime?
+  createdAt          DateTime  @default(now())
+
+  accountantAccess AccountantAccess? @relation(fields: [accountantAccessId], references: [id], onDelete: SetNull)
+
+  @@index([email])
+  @@index([expiresAt])
+}
+
+model AccountantRequest {
+  id                 String                  @id @default(cuid())
+  requestType        AccountantRequestType
+  title              String
+  requestedInformation String
+  priority           String                  @default("NORMAL")
+  assignedOwner      String?
+  dueDate            DateTime?
+  status             AccountantRequestStatus @default(OPEN)
+  legalEntityId      String?
+  brandId            String?
+  relatedRecordType  String?
+  relatedRecordId    String?
+  accountantAccessId String?
+  resolution         String?
+  resolvedAt         DateTime?
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+
+  legalEntity      LegalEntity?               @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  brand            BusinessBrand?             @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  accountantAccess AccountantAccess?          @relation(fields: [accountantAccessId], references: [id], onDelete: SetNull)
+  messages         AccountantRequestMessage[]
+  documents        BusinessDocument[]
+
+  @@index([status])
+  @@index([legalEntityId])
+  @@index([accountantAccessId])
+}
+
+model AccountantRequestMessage {
+  id                 String   @id @default(cuid())
+  requestId          String
+  authorType         String
+  accountantAccessId String?
+  body               String
+  statusChange       String?
+  createdAt          DateTime @default(now())
+
+  request          AccountantRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  accountantAccess AccountantAccess? @relation(fields: [accountantAccessId], references: [id], onDelete: SetNull)
+
+  @@index([requestId, createdAt])
+}
+
+model AccountingExportPackage {
+  id            String    @id @default(cuid())
+  legalEntityId String?
+  brandId       String?
+  taxYear       Int?
+  periodStart   DateTime?
+  periodEnd     DateTime?
+  categories    Json?
+  storageKey    String?
+  manifest      Json
+  fileName      String
+  sizeBytes     Int?
+  generatedBy   String
+  generatedByAccountantId String?
+  expiresAt     DateTime
+  createdAt     DateTime  @default(now())
+
+  legalEntity LegalEntity?   @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  brand       BusinessBrand? @relation(fields: [brandId], references: [id], onDelete: SetNull)
+
+  @@index([legalEntityId])
+  @@index([createdAt])
+  @@index([expiresAt])
 }

@@ -1,74 +1,60 @@
-import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import * as Sentry from "@sentry/nextjs";
 import { prisma } from "@/lib/prisma";
+import {
+  clientGallerySessionErrorResponse,
+  guardImageInClientGallery,
+} from "@/lib/client-api/gallery-scope";
+import { isGalleryViewableByClient } from "@/lib/gallery-client-delivery";
+import { clientFavoriteBodySchema } from "@/lib/api/client-package-schemas";
+import { jsonErr, jsonOk } from "@/lib/api/http";
+import { parseJsonWithSchema } from "@/lib/api/parse";
+import { loadClientGallerySession } from "@/lib/client-gallery-session";
+import { shouldUseSecureCookies } from "@/lib/cookie-secure";
+import { recordEngagementEvent } from "@/lib/engagement/recordEvent";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   try {
-    const body = (await req.json()) as {
-      token?: string;
-      imageId?: string;
-      action?: "add" | "remove";
-      note?: string;
-    };
+    const parsed = await parseJsonWithSchema(req, clientFavoriteBodySchema);
+    if (!parsed.ok) return parsed.response;
+
+    const loaded = await loadClientGallerySession();
+    if (!loaded.ok) {
+      return clientGallerySessionErrorResponse(loaded);
+    }
+
+    const badImage = guardImageInClientGallery(loaded, parsed.data.imageId);
+    if (badImage) return badImage;
+
+    const imageId = parsed.data.imageId.trim();
+    const action = parsed.data.action === "remove" ? "remove" : "add";
+    const note = parsed.data.note;
+    const access = loaded.access;
+
+    if (!isGalleryViewableByClient(access.gallery)) {
+      return jsonErr("Gallery is not available.", 403);
+    }
 
     const jar = await cookies();
-    const { imageId, action = "add", note } = body;
-    const accessId = jar.get("client_access_id")?.value;
-
-    if (!accessId || !imageId) {
-      return NextResponse.json(
-        { ok: false, error: "Access session and imageId are required." },
-        { status: 400 }
-      );
-    }
-
-    // Validate token
-    const access = await prisma.galleryAccessToken.findUnique({
-      where: { id: accessId },
-    });
-
-    if (!access) {
-      return NextResponse.json(
-        { ok: false, error: "Invalid access token." },
-        { status: 401 }
-      );
-    }
-
-    if (access.expiresAt && access.expiresAt.getTime() < Date.now()) {
-      return NextResponse.json(
-        { ok: false, error: "Access token has expired." },
-        { status: 410 }
-      );
-    }
-
-    if (!access.isActive) {
-      return NextResponse.json(
-        { ok: false, error: "Access code is no longer active." },
-        { status: 403 }
-      );
-    }
-
+    const secure = shouldUseSecureCookies(req);
     jar.set("client_access", "true", {
       httpOnly: true,
       path: "/",
       sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
+      secure,
       maxAge: 60 * 60 * 24 * 7,
     });
-
-    jar.set("client_access_id", access.id, {
+    jar.set("client_access_id", "", {
       httpOnly: true,
       path: "/",
       sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-      maxAge: 60 * 60 * 24 * 7,
+      secure,
+      maxAge: 0,
     });
 
     if (action === "add") {
-      // Add favorite
       await prisma.galleryFavorite.upsert({
         where: {
           tokenId_imageId: {
@@ -86,7 +72,6 @@ export async function POST(req: Request) {
         },
       });
 
-      // Log action
       await prisma.galleryAccessLog.create({
         data: {
           tokenId: access.id,
@@ -94,8 +79,16 @@ export async function POST(req: Request) {
           imageId,
         },
       });
+      recordEngagementEvent({
+        surface: "client_gallery",
+        eventType: "gallery.favorite",
+        studioProjectId: access.gallery.studioProjectId,
+        galleryId: access.gallery.id,
+        galleryAccessTokenId: access.id,
+        imageId,
+        meta: note ? { hasNote: true } : undefined,
+      });
     } else {
-      // Remove favorite
       await prisma.galleryFavorite.deleteMany({
         where: {
           tokenId: access.id,
@@ -103,7 +96,6 @@ export async function POST(req: Request) {
         },
       });
 
-      // Log action
       await prisma.galleryAccessLog.create({
         data: {
           tokenId: access.id,
@@ -111,14 +103,18 @@ export async function POST(req: Request) {
           imageId,
         },
       });
+      recordEngagementEvent({
+        surface: "client_gallery",
+        eventType: "gallery.unfavorite",
+        studioProjectId: access.gallery.studioProjectId,
+        galleryId: access.gallery.id,
+        galleryAccessTokenId: access.id,
+        imageId,
+      });
     }
 
-    return NextResponse.json({ ok: true, action });
-  } catch (error) {
-    Sentry.captureException(error);
-    return NextResponse.json(
-      { ok: false, error: "Failed to update favorite." },
-      { status: 500 }
-    );
+    return jsonOk({ action });
+  } catch {
+    return jsonErr("Failed to update favorite.", 500);
   }
 }

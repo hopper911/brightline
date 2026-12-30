@@ -1,6 +1,26 @@
 {
   "buildCommand": "npm run build",
+  "crons": [
+    {
+      "path": "/api/cron/followups",
+      "schedule": "0 14 * * *"
+    },
+    {
+      "path": "/api/cron/platform-jobs",
+      "schedule": "30 15 * * *"
+    }
+  ],
   "redirects": [
+    {
+      "source": "/work/campaign",
+      "destination": "/work/advertising",
+      "permanent": true
+    },
+    {
+      "source": "/work/campaign/:path*",
+      "destination": "/work/advertising/:path*",
+      "permanent": true
+    },
     {
       "source": "/:path*",
       "has": [{ "type": "host", "value": "www.brightlinephotography.com" }],

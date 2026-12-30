@@ -8,7 +8,7 @@ export type TestimonialEntry = {
 export const TESTIMONIALS: TestimonialEntry[] = [
   {
     quote:
-      "Bright Line understands how to make a space feel alive. We booked out our new suites within two weeks.",
+      "BRIGHTLINE understands how to make a space feel alive. We booked out our new suites within two weeks.",
     name: "Elena Marquis",
     role: "Director, Maison Delmar",
   },

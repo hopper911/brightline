@@ -1,5 +1,13 @@
 node_modules
 .next
+
+# Cursor (track permanent agent rules; ignore plans/cache)
+.cursor/*
+!.cursor/rules/
+!.cursor/rules/**
+
+# TypeScript incremental build cache
+*.tsbuildinfo
 .DS_Store
 .vercel
 
@@ -11,6 +19,12 @@ node_modules
 # Test uploads (sample images + prep output)
 test-exports
 
+# Studio OS Day 6 local asset storage (synthetic / dev ingest)
+.studio-os-local-storage/
+
+# Business accounting local private storage (development only)
+.business-accounting-storage/
+
 # Backup/duplicate artifacts
 brightline-backup-*
 * 2.*
@@ -21,3 +35,11 @@ prisma/migrations_backup_*
 green-cloud-009d
 prisma/prisma
 .env*.local
+tmp/
+test-results/
+playwright-report/
+blob-report/
+# Playwright authenticated storage state (never commit)
+e2e/.auth/
+playwright/.auth/
+*.storage-state.json

@@ -13,7 +13,7 @@ export default function PrimaryCTA({ service, className, location, children }: P
   const href = location ? `/contact?service=${service}&location=${location}` : `/contact?service=${service}`;
   return (
     <Link href={href} className={className || "btn btn-primary"}>
-      {children ?? "Start a Project"}
+      {children ?? "Get in touch"}
     </Link>
   );
 }

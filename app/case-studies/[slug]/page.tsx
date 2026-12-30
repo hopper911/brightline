@@ -3,8 +3,15 @@ import Link from "next/link";
 import Image from "next/image";
 import { notFound } from "next/navigation";
 import Reveal from "@/components/Reveal";
-import { CASE_STUDIES, getCaseStudyBySlug } from "@/lib/caseStudies";
+import PageBackground from "@/components/PageBackground";
+import {
+  CASE_STUDIES,
+  getCaseStudyBySlug,
+  type CaseStudyEditorial,
+} from "@/lib/caseStudies";
 import { getPublicR2Url } from "@/lib/r2";
+
+export const revalidate = 60;
 
 export async function generateStaticParams() {
   return CASE_STUDIES.map((c) => ({ slug: c.slug }));
@@ -17,11 +24,16 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const study = getCaseStudyBySlug(slug);
-  if (!study) return { title: "Case Study · Bright Line Photography" };
-  const title = `${study.title} · Bright Line Photography`;
+  if (!study) return { title: "Case Study · BRIGHTLINE Photography" };
+  const title = `${study.title} · BRIGHTLINE Photography`;
+  const description =
+    study.editorial?.opening ??
+    study.result?.[0] ??
+    study.challenge?.[0] ??
+    "";
   return {
     title,
-    description: study.result[0] ?? study.challenge[0],
+    description,
     alternates: { canonical: `/case-studies/${slug}` },
     openGraph: { title, url: `/case-studies/${slug}` },
   };
@@ -42,22 +54,38 @@ export default async function CaseStudyPage({
   if (!study) notFound();
 
   return (
-    <div className="section-pad mx-auto max-w-6xl px-6 lg:px-10">
+    <>
+      <PageBackground
+        media={study.backgroundMediaUrl}
+        poster={study.backgroundPosterUrl}
+      />
+      <div className="section-pad relative z-[2] mx-auto max-w-6xl px-6 lg:px-10">
       <Reveal className="mb-12">
         <Link href="/case-studies" className="btn btn-ghost mb-6">
           Back to case studies
         </Link>
         <p className="text-[0.65rem] uppercase tracking-[0.35em] text-white/50">
           {study.client} · {study.industry}
+          {study.editorial?.location && study.editorial?.year != null
+            ? ` · ${study.editorial.location} · ${study.editorial.year}`
+            : study.editorial?.location
+              ? ` · ${study.editorial.location}`
+              : study.editorial?.year != null
+                ? ` · ${study.editorial.year}`
+                : ""}
         </p>
         <h1 className="section-title mt-2">{study.title}</h1>
       </Reveal>
 
-      <Reveal className="mb-12 grid gap-10 md:grid-cols-3">
-        <SectionBlock title="The challenge" items={study.challenge} />
-        <SectionBlock title="The approach" items={study.approach} />
-        <SectionBlock title="The result" items={study.result} />
-      </Reveal>
+      {study.editorial ? (
+        <EditorialCaseStudy narrative={study.editorial} />
+      ) : (
+        <Reveal className="mb-12 grid gap-10 md:grid-cols-3">
+          <SectionBlock title="The challenge" items={study.challenge ?? []} />
+          <SectionBlock title="The approach" items={study.approach ?? []} />
+          <SectionBlock title="The result" items={study.result ?? []} />
+        </Reveal>
+      )}
 
       <Reveal>
         <p className="mb-6 text-xs uppercase tracking-[0.3em] text-white/50">
@@ -67,12 +95,13 @@ export default async function CaseStudyPage({
           {study.imageKeys.map((key, i) => (
             <div
               key={i}
-              className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-white/10"
+              className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-white/10 image-guard-overlay"
             >
               <Image
                 src={imageUrl(key)}
                 alt={`${study.title} image ${i + 1}`}
                 fill
+                draggable={false}
                 sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
                 className="object-cover"
               />
@@ -85,6 +114,63 @@ export default async function CaseStudyPage({
         <Link href="/case-studies" className="btn btn-ghost">
           Back to case studies
         </Link>
+      </Reveal>
+      </div>
+    </>
+  );
+}
+
+function EditorialCaseStudy({ narrative }: { narrative: CaseStudyEditorial }) {
+  return (
+    <div className="mb-12 space-y-10">
+      <Reveal>
+        <p className="text-xs uppercase tracking-[0.3em] text-white/50">
+          Opening
+        </p>
+        <p className="mt-4 max-w-3xl text-base leading-relaxed text-white/85">
+          {narrative.opening}
+        </p>
+      </Reveal>
+
+      <Reveal>
+        <p className="text-xs uppercase tracking-[0.3em] text-white/50">
+          Context
+        </p>
+        <p className="mt-4 max-w-3xl text-base leading-relaxed text-white/80">
+          {narrative.context}
+        </p>
+      </Reveal>
+
+      <Reveal>
+        <p className="text-xs uppercase tracking-[0.3em] text-white/50">
+          Approach
+        </p>
+        <p className="mt-4 max-w-3xl text-base leading-relaxed text-white/80">
+          {narrative.approach}
+        </p>
+      </Reveal>
+
+      <Reveal>
+        <blockquote className="border-l border-white/25 pl-6 font-display text-xl italic leading-snug text-white/90 md:text-2xl">
+          &ldquo;{narrative.highlightLine.replace(/^["']|["']$/g, "")}&rdquo;
+        </blockquote>
+      </Reveal>
+
+      {narrative.execution ? (
+        <Reveal>
+          <p className="text-xs uppercase tracking-[0.3em] text-white/50">
+            Execution
+          </p>
+          <p className="mt-4 max-w-3xl text-base leading-relaxed text-white/80">
+            {narrative.execution}
+          </p>
+        </Reveal>
+      ) : null}
+
+      <Reveal>
+        <p className="max-w-3xl text-base leading-relaxed text-white/75">
+          {narrative.closing}
+        </p>
       </Reveal>
     </div>
   );

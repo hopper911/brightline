@@ -1,15 +1,17 @@
 import { NextResponse } from "next/server";
+import { authorizeAdminRequest } from "@/lib/admin-auth";
 import { prisma } from "@/lib/prisma";
 import { hashAccessCode } from "@/lib/client-access";
-import { getPillarBySlug, PILLAR_SLUGS, PILLAR_TO_SECTION } from "@/lib/portfolioPillars";
+import { timingSafeUtf8Equal } from "@/lib/crypto-buffer";
+import { rejectUnlessPlatformPermission } from "@/lib/platform/authorization/require-route-permission";
+import { getPrimaryWorkSection, getWorkPillarList } from "@/lib/work-pillar-settings";
 
 export const runtime = "nodejs";
 
 /**
  * Dev-only seed endpoint for creating demo data.
- * Protected by SEED_TOKEN environment variable.
+ * Requires admin session OR `Authorization: Bearer <SEED_TOKEN>`.
  *
- * Usage: POST /api/admin/seed with header `Authorization: Bearer YOUR_SEED_TOKEN`
  * Optional: `?type=work` to seed only Work projects.
  */
 export async function POST(req: Request) {
@@ -19,9 +21,15 @@ export async function POST(req: Request) {
   }
 
   const authHeader = req.headers.get("authorization");
-  const providedToken = authHeader?.replace("Bearer ", "").trim();
-  if (providedToken !== seedToken) {
+  const providedToken = authHeader?.replace(/^Bearer\s+/i, "").trim() ?? "";
+  const bearerOk = Boolean(providedToken) && timingSafeUtf8Equal(providedToken, seedToken);
+  const sessionOk = await authorizeAdminRequest(req);
+  if (!sessionOk && !bearerOk) {
     return new Response(null, { status: 404 });
+  }
+  if (!bearerOk) {
+    const rbacDenied = await rejectUnlessPlatformPermission("platform.identity.manage");
+    if (rbacDenied) return rbacDenied;
   }
 
   const url = new URL(req.url);
@@ -52,7 +60,7 @@ export async function POST(req: Request) {
           slug: "demo-project",
           description: "A sample architecture photography project for testing the client portal.",
           category: "Architecture",
-          location: "Miami, FL",
+          location: "Jersey City, NJ",
           year: "2025",
           clientId: client.id,
           published: true,
@@ -110,9 +118,11 @@ export async function POST(req: Request) {
       });
     }
 
-    for (const pillarSlug of PILLAR_SLUGS) {
-      const pillar = getPillarBySlug(pillarSlug);
-      const section = PILLAR_TO_SECTION[pillarSlug];
+    const pillars = await getWorkPillarList();
+    for (const pillar of pillars) {
+      if (pillar.hub === "dual-brand") continue;
+      const section = getPrimaryWorkSection(pillar);
+      const pillarSlug = pillar.slug;
       const slug = `demo-${pillarSlug}`;
       const existing = await prisma.workProject.findFirst({
         where: { section, slug },

@@ -1,0 +1,38 @@
+npm warn config ignoring workspace config at /Users/kiril/Desktop/brightline/brightline/.npmrc
+
+ RUN  v3.2.7 /Users/kiril/Desktop/brightline/brightline
+
+ ✓ lib/shared/logging/logger.test.ts (2 tests) 12ms
+ ✓ lib/shared/errors/app-error.test.ts (3 tests) 4ms
+ ✓ lib/contact/schema.test.ts (5 tests) 13ms
+ ✓ lib/shared/contracts/crm.test.ts (3 tests) 10ms
+stdout | lib/modules/projects/service.test.ts > ProjectService.assertTransition > accepts legal transition
+{"ts":"2026-12-16T22:38:35.603Z","severity":"info","module":"projects","operation":"assertTransition","projectId":"proj_abc12345","from":"INQUIRY","to":"PLANNED"}
+
+ ✓ lib/modules/projects/service.test.ts (2 tests) 8ms
+stdout | lib/modules/crm/service.test.ts > CrmService.createLead > creates a StudioLead for staff
+{"ts":"2026-12-16T22:38:35.699Z","severity":"info","module":"crm","correlationId":"00000000-0000-4000-8000-000000000099","operation":"createLead","leadId":"lead_1","entityType":"StudioLead"}
+
+stdout | lib/modules/crm/service.test.ts > CrmService.createLead > returns existing lead for duplicate idempotency key
+{"ts":"2026-12-16T22:38:35.708Z","severity":"info","module":"crm","operation":"createLead.idempotentHit","leadId":"lead_existing"}
+
+stdout | lib/modules/crm/service.test.ts > createLeadFromPublicInquiry > persists StudioLead and records activity
+{"ts":"2026-12-16T22:38:35.711Z","severity":"info","module":"crm","correlationId":"corr-so-001","operation":"createLead","leadId":"lead_pub","entityType":"StudioLead"}
+
+stdout | lib/modules/crm/service.test.ts > createLeadFromPublicInquiry > persists StudioLead and records activity
+{"ts":"2026-12-16T22:38:35.711Z","severity":"info","module":"crm.activity","correlationId":"corr-so-001","operation":"lead.created","leadId":"lead_pub","actor":"public_inquiry"}
+
+stdout | lib/modules/crm/service.test.ts > updateLeadStatus > allows NEW → REVIEWED and records activity
+{"ts":"2026-12-16T22:38:35.730Z","severity":"info","module":"crm.activity","operation":"lead.status_changed","leadId":"lead_1","actor":"administrator"}
+
+ ✓ lib/modules/crm/service.test.ts (8 tests) 42ms
+ ✓ lib/truth/truth.test.ts (7 tests) 12ms
+ ✓ lib/shared/authz/roles.test.ts (4 tests) 2ms
+ ✓ lib/shared/lifecycle/statuses.test.ts (6 tests) 7ms
+ ✓ lib/shared/config/server-config.test.ts (2 tests) 2ms
+
+ Test Files  10 passed (10)
+      Tests  42 passed (42)
+   Start at  17:38:34
+   Duration  1.95s (transform 1.04s, setup 0ms, collect 2.21s, tests 112ms, environment 2ms, prepare 3.05s)
+

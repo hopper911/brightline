@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { hasAdminAccess } from "@/lib/admin-auth";
+import { authorizeAdminRequest } from "@/lib/admin-auth";
 
 export const runtime = "nodejs";
 
@@ -15,9 +15,9 @@ function slugify(input: string) {
     .replace(/-+/g, "-");
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
-    const isAdmin = await hasAdminAccess();
+    const isAdmin = await authorizeAdminRequest(req);
     if (!isAdmin) {
       return NextResponse.json({ ok: false, error: "Unauthorized." }, { status: 401 });
     }
@@ -41,7 +41,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const isAdmin = await hasAdminAccess();
+    const isAdmin = await authorizeAdminRequest(req);
     if (!isAdmin) {
       return NextResponse.json({ ok: false, error: "Unauthorized." }, { status: 401 });
     }

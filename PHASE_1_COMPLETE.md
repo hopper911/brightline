@@ -48,7 +48,7 @@ Portfolio case study template is **complete** with:
 - **Database projects:** Show projects added via `/admin/portfolio` (WorkProject/PortfolioProject)
 
 ### Contact Info
-- **Email:** `hello@brightlinephotography.co`
+- **Email:** `info@brightlinephotography.com`
 - **Phone:** `+1 (212) 555-0139` *(Note: Update in `lib/config/brand.ts` or remove if not using)*
 - **Locations:** Miami, New York, Available Worldwide
 

@@ -2,6 +2,18 @@
 
 This pipeline uploads images from Lightroom exports into **client galleries** (password-protected galleries with access codes). It does not create public Work section projects; use Admin → Work to manage those.
 
+## T9 → R2 + Google Sheet (portfolio watcher)
+
+Separate from client galleries: exports on drive **T9** under `WEB_FULL` are watched by **`tools/upload-watcher.mjs`** (see repo root [`docs/WATCHER.md`](../../docs/WATCHER.md)). For exact **Lightroom User Presets** (folder per pillar, all four presets), use the table in **WATCHER.md → [Lightroom User Presets (folder per pillar)](../../docs/WATCHER.md#lightroom-user-presets-folder-per-pillar)**. Mirotech case studies use the **same** LR → T9 → WebP settings and R2 keys (see **WATCHER.md → Mirotech / dual-brand**); there is no separate Mirotech export pipeline.
+
+**Flat layout (default):** export into `/Volumes/T9/05_EXPORTS/WEB_FULL/{architecture|campaign|corporate}/` (or short folder names `arc` / `cam` / `cor`).
+
+**Project layout:** in Lightroom export, use **Put in Subfolder** so files land in `{project-slug}/exports` inside the category folder, for example:
+
+`/Volumes/T9/05_EXPORTS/WEB_FULL/architecture/220-hudson/exports/`
+
+Set **`ENABLE_PROJECT_EXPORT_PIPELINE=1`** in `tools/.env` so the watcher debounces, runs `tools/process-export-project.mjs` (social WebPs, `metadata/`, `reports/studio-os-report-payload.json`), then performs the usual Google Sheet + R2 upload for each file in `exports/`. If that variable is unset, exports in `exports/` still upload to R2 + the sheet (no debounce or local derivatives from the watcher). Optional `project.json` at the project folder root can set `project`, `client`, `location`, and `category` for the Studio handoff JSON (used when you run the post-processor).
+
 ## Folder structure (one-time setup)
 
 Under your Exports root (e.g. `BrightLine_images/Exports` or custom `EXPORTS_ROOT`):

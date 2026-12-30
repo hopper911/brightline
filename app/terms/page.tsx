@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Terms of Service · Bright Line Photography",
-  description: "Terms of service for Bright Line Photography. Usage terms for our website and services.",
+  title: "Terms of Service · BRIGHTLINE Photography",
+  description: "Terms of service for BRIGHTLINE Photography. Usage terms for our website and services.",
   alternates: { canonical: "/terms" },
 };
 
@@ -26,7 +26,7 @@ export default function TermsPage() {
         <section>
           <h2 className="text-base font-semibold text-white">Services</h2>
           <p>
-            Bright Line Photography provides commercial photography services.
+            BRIGHTLINE Photography provides commercial photography services.
             Specific terms for projects are outlined in separate agreements and
             proposals.
           </p>
@@ -36,8 +36,8 @@ export default function TermsPage() {
           <h2 className="text-base font-semibold text-white">Contact</h2>
           <p>
             For questions about these terms, contact us at{" "}
-            <a href="mailto:hello@brightlinephotography.com" className="text-white underline hover:no-underline">
-              hello@brightlinephotography.com
+            <a href="mailto:info@brightlinephotography.com" className="text-white underline hover:no-underline">
+              info@brightlinephotography.com
             </a>.
           </p>
         </section>

@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
-import { hasAdminAccess } from "@/lib/admin-auth";
+import { authorizeAdminRequest } from "@/lib/admin-auth";
 import { prisma } from "@/lib/prisma";
 import { setHomepageFeaturedMedia } from "@/lib/queries/site";
 
 export const runtime = "nodejs";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
-    const isAdmin = await hasAdminAccess();
+    const isAdmin = await authorizeAdminRequest(req);
     if (!isAdmin) {
       return NextResponse.json({ ok: false, error: "Unauthorized." }, { status: 401 });
     }
@@ -26,7 +26,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const isAdmin = await hasAdminAccess();
+    const isAdmin = await authorizeAdminRequest(req);
     if (!isAdmin) {
       return NextResponse.json({ ok: false, error: "Unauthorized." }, { status: 401 });
     }
@@ -36,9 +36,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "mediaId required." }, { status: 400 });
     }
     const media = await prisma.mediaAsset.findUnique({
-      where: { id: mediaId, kind: "IMAGE" },
+      where: { id: mediaId },
     });
-    if (!media?.keyFull) {
+    if (!media || media.kind !== "IMAGE" || !media.keyFull) {
       return NextResponse.json(
         { ok: false, error: "Media not found or not an image." },
         { status: 404 }

@@ -1,17 +1,17 @@
 import { NextResponse } from "next/server";
-import * as Sentry from "@sentry/nextjs";
 import { prisma } from "@/lib/prisma";
-import { getClientUploadUrl } from "@/lib/image-strategy";
-import { hasAdminAccess } from "@/lib/admin-auth";
+import { authorizeAdminRequest } from "@/lib/admin-auth";
+import { isAllowedImageUpload } from "@/lib/upload-mime";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function POST(
   req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const isAdmin = await hasAdminAccess();
+    const isAdmin = await authorizeAdminRequest(req);
     if (!isAdmin) {
       return NextResponse.json({ ok: false, error: "Unauthorized." }, { status: 401 });
     }
@@ -31,12 +31,25 @@ export async function POST(
       );
     }
 
+    const contentType = isAllowedImageUpload(body.contentType || "image/jpeg");
+    if (!contentType) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "Unsupported content type. Gallery stills must be images only (JPEG, PNG, WebP, GIF, AVIF, HEIC) — not HTML/SVG/video.",
+        },
+        { status: 400 }
+      );
+    }
+
     const safeName = body.filename.replace(/[^\w.-]/g, "-");
     const key = `client-galleries/${id}/${Date.now()}-${safeName}`;
 
+    const { getClientUploadUrl } = await import("@/lib/image-strategy");
     const signed = await getClientUploadUrl({
       key,
-      contentType: body.contentType || "image/jpeg",
+      contentType,
     });
 
     const image = await prisma.galleryImage.create({
@@ -44,14 +57,14 @@ export async function POST(
         galleryId: id,
         url: "",
         alt: body.alt || null,
+        filename: safeName,
         sortOrder: typeof body.sortOrder === "number" ? body.sortOrder : 0,
         storageKey: key,
       },
     });
 
     return NextResponse.json({ ok: true, image, upload: signed });
-  } catch (error) {
-    Sentry.captureException(error);
+  } catch {
     return NextResponse.json(
       { ok: false, error: "Unable to create upload URL." },
       { status: 500 }

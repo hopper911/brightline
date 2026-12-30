@@ -1,6 +1,4 @@
 import type { WorkSection } from "@prisma/client";
-import { SECTION_TO_PILLAR } from "@/lib/portfolioPillars";
-import type { PillarSlug } from "@/lib/portfolioPillars";
 
 export type SeoServicePageSlug =
   | "architecture-photographer-nyc"
@@ -24,10 +22,10 @@ export type SeoServicePageConfig = {
 export const SEO_SERVICE_PAGES: SeoServicePageConfig[] = [
   {
     slug: "architecture-photographer-nyc",
-    title: "Architecture Photographer NYC | Bright Line Photography",
+    title: "Architecture Photographer NYC | BRIGHTLINE Photography",
     h1: "Architecture Photography in NYC and Jersey City",
     intro:
-      "Professional architecture and interior photography for commercial spaces, office renovations, and design-driven projects. Bright Line Photography captures scale, daylight, and composition so your assets feel premium across web, print, and leasing materials.",
+      "Professional architecture and interior photography for commercial spaces, office renovations, and design-driven projects. BRIGHTLINE Photography captures scale, daylight, and composition so your assets feel premium across web, print, and leasing materials.",
     clientTypes: [
       "Architects",
       "Developers",
@@ -42,6 +40,8 @@ export const SEO_SERVICE_PAGES: SeoServicePageConfig[] = [
       "Brooklyn",
       "Jersey City",
       "Hoboken",
+      "New Jersey",
+      "Tri-State Area",
     ],
     ctaHeadline: "Book your architecture photography project",
     ctaSubtext:
@@ -49,10 +49,10 @@ export const SEO_SERVICE_PAGES: SeoServicePageConfig[] = [
   },
   {
     slug: "commercial-photographer-nyc",
-    title: "Commercial Photographer NYC | Bright Line Photography",
+    title: "Commercial Photographer NYC | BRIGHTLINE Photography",
     h1: "Commercial Photography in NYC and Jersey City",
     intro:
-      "Full-service commercial photography for brands, agencies, and properties. Editorial campaigns, brand storytelling, and architectural clarity designed to convert.",
+      "Commercial photography for brands, agencies, and properties—advertising, editorial, and architectural work with structured delivery and assets prepared for web, search, and social.",
     clientTypes: [
       "Brands and agencies",
       "Creative directors",
@@ -67,6 +67,8 @@ export const SEO_SERVICE_PAGES: SeoServicePageConfig[] = [
       "Brooklyn",
       "Jersey City",
       "Hoboken",
+      "New Jersey",
+      "Tri-State Area",
     ],
     ctaHeadline: "Book your commercial photography project",
     ctaSubtext:
@@ -74,7 +76,7 @@ export const SEO_SERVICE_PAGES: SeoServicePageConfig[] = [
   },
   {
     slug: "corporate-photographer-nyc",
-    title: "Corporate Photographer NYC | Bright Line Photography",
+    title: "Corporate Photographer NYC | BRIGHTLINE Photography",
     h1: "Corporate Photography in NYC and Jersey City",
     intro:
       "Professional workplace and executive photography for businesses and organizations. Refined imagery for office branding, team pages, and corporate communications.",
@@ -91,6 +93,8 @@ export const SEO_SERVICE_PAGES: SeoServicePageConfig[] = [
       "Brooklyn",
       "Jersey City",
       "Hoboken",
+      "New Jersey",
+      "Tri-State Area",
     ],
     ctaHeadline: "Book your corporate photography project",
     ctaSubtext:
@@ -98,7 +102,7 @@ export const SEO_SERVICE_PAGES: SeoServicePageConfig[] = [
   },
   {
     slug: "real-estate-photographer-jersey-city",
-    title: "Real Estate Photographer Jersey City | Bright Line Photography",
+    title: "Real Estate Photographer Jersey City | BRIGHTLINE Photography",
     h1: "Real Estate Photography in Jersey City and NYC",
     intro:
       "Architectural clarity for leasing, investment decks, and luxury developments. We capture scale, daylight, and composition so commercial and residential assets feel premium across web and print.",
@@ -115,6 +119,8 @@ export const SEO_SERVICE_PAGES: SeoServicePageConfig[] = [
       "New York City",
       "Manhattan",
       "Brooklyn",
+      "New Jersey",
+      "Tri-State Area",
     ],
     ctaHeadline: "Book your real estate photography project",
     ctaSubtext:
@@ -129,12 +135,4 @@ export function getSeoServicePageBySlug(
   slug: string
 ): SeoServicePageConfig | null {
   return SEO_SERVICE_PAGES.find((p) => p.slug === slug) ?? null;
-}
-
-export function getProjectHref(
-  section: WorkSection,
-  projectSlug: string
-): string {
-  const pillar = SECTION_TO_PILLAR[section] as PillarSlug;
-  return `/work/${pillar}/${projectSlug}`;
 }

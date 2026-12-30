@@ -1,45 +1,34 @@
-import { NextResponse } from "next/server";
-import * as Sentry from "@sentry/nextjs";
-import { z } from "zod";
-import { getClientIp, isRateLimited } from "@/lib/permissions/rate-limit";
+import { jsonErr, jsonOk } from "@/lib/api/http";
+import { parseJsonWithSchema } from "@/lib/api/parse";
+import { rejectCrossSiteMutation } from "@/lib/admin-request-origin";
+import { contactSchema } from "@/lib/contact/schema";
+import { getClientIp, isRateLimitedAsync } from "@/lib/permissions/rate-limit";
 import { createInquiry, notifyInquiry } from "@/lib/services/contact";
 
 export const runtime = "nodejs";
 
-const contactSchema = z.object({
-  name: z.string().min(2, "Please include your name."),
-  email: z.string().email("Please use a valid email."),
-  message: z.string().min(5, "Please include a short message.").max(2000),
-  company: z.string().optional(),
-  projectType: z.string().optional(),
-  budget: z.string().optional(),
-  location: z.string().optional(),
-  timeline: z.string().optional(),
-  companyWebsite: z.string().optional(),
-});
-
 export async function POST(req: Request) {
   try {
-    if (isRateLimited(getClientIp(req))) {
-      return NextResponse.json(
-        { ok: false, error: "Too many requests." },
-        { status: 429 }
-      );
+    const csrf = rejectCrossSiteMutation(req);
+    if (csrf) return csrf;
+
+    if (
+      await isRateLimitedAsync(getClientIp(req), {
+        scope: "contact",
+        max: 8,
+        windowMs: 15 * 60_000,
+      })
+    ) {
+      return jsonErr("Too many requests.", 429);
     }
 
-    const body = await req.json();
-    const parsed = contactSchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json(
-        { ok: false, error: parsed.error.issues[0]?.message || "Invalid input." },
-        { status: 400 }
-      );
-    }
+    const parsed = await parseJsonWithSchema(req, contactSchema);
+    if (!parsed.ok) return parsed.response;
 
     const { companyWebsite, ...data } = parsed.data;
 
     if (companyWebsite) {
-      return NextResponse.json({ ok: true });
+      return jsonOk({});
     }
 
     await createInquiry({
@@ -68,12 +57,8 @@ export async function POST(req: Request) {
       console.error("Contact email failed", emailError);
     }
 
-    return NextResponse.json({ ok: true });
-  } catch (error) {
-    Sentry.captureException(error);
-    return NextResponse.json(
-      { ok: false, error: "Something went wrong." },
-      { status: 500 }
-    );
+    return jsonOk({});
+  } catch {
+    return jsonErr("Something went wrong.", 500);
   }
 }

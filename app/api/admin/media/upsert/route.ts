@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { hasAdminAccess } from "@/lib/admin-auth";
+import { authorizeAdminRequest } from "@/lib/admin-auth";
+import { createProjectFromMedia } from "@/lib/automation/create-project-from-media";
 
 export const runtime = "nodejs";
 
 const PILLARS = ["arc", "cam", "cor"] as const;
 
 async function authorize(req: Request): Promise<boolean> {
-  const session = await hasAdminAccess();
-  if (session) return true;
+  if (await authorizeAdminRequest(req)) return true;
 
   const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim();
   const expected = process.env.UPLOAD_TOKEN;
@@ -115,14 +115,6 @@ export async function POST(req: Request) {
         where: { id: projectId },
       });
       if (project) {
-        const orientation = body.orientation?.toUpperCase();
-        const validOrientation =
-          orientation === "PORTRAIT" ||
-          orientation === "LANDSCAPE" ||
-          orientation === "SQUARE" ||
-          orientation === "UNKNOWN"
-            ? orientation
-            : undefined;
         const mediaAsset = await prisma.mediaAsset.create({
           data: {
             kind: "IMAGE",
@@ -131,8 +123,6 @@ export async function POST(req: Request) {
             alt: filename.replace(/\.[^.]+$/, ""),
             width: typeof body.width === "number" ? body.width : undefined,
             height: typeof body.height === "number" ? body.height : undefined,
-            aspectRatio: typeof body.aspectRatio === "number" ? body.aspectRatio : undefined,
-            orientation: validOrientation,
           },
         });
         const maxOrder = await prisma.projectMedia
@@ -151,10 +141,23 @@ export async function POST(req: Request) {
       }
     }
 
+    let autoProject: Awaited<ReturnType<typeof createProjectFromMedia>> | null = null;
+    if (!projectId && r2KeyFull) {
+      autoProject = await createProjectFromMedia({
+        keys: [r2KeyFull],
+        generateCopy: false,
+        source: "upload_pipeline",
+      }).catch((err) => {
+        console.error("MEDIA_UPSERT_AUTO_PROJECT_ERROR", err);
+        return null;
+      });
+    }
+
     return NextResponse.json({
       ok: true,
       galleryId: gallery.id,
       imageId: image.id,
+      autoProject,
     });
   } catch (err: unknown) {
     console.error("MEDIA_UPSERT_ERROR", err);

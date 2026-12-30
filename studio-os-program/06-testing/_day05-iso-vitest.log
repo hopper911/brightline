@@ -1,0 +1,48 @@
+npm warn config ignoring workspace config at /Users/kiril/Desktop/brightline/brightline/.npmrc
+
+ RUN  v3.2.7 /Users/kiril/Desktop/brightline/brightline
+
+ ✓ lib/shared/errors/app-error.test.ts (3 tests) 8ms
+ ✓ lib/contact/schema.test.ts (5 tests) 12ms
+ ✓ lib/shared/contracts/crm.test.ts (3 tests) 15ms
+stdout | lib/modules/projects/service.test.ts > ProjectService.assertTransition > accepts legal transition
+{"ts":"2026-12-16T23:23:25.725Z","severity":"info","module":"projects","operation":"assertTransition","projectId":"proj_abc12345","from":"INQUIRY","to":"PLANNED"}
+
+stdout | lib/modules/crm/convert.test.ts > convertQualifiedLead > returns existing conversion idempotently
+{"ts":"2026-12-16T23:23:25.727Z","severity":"info","module":"crm.convert","operation":"convert.idempotentHit","leadId":"lead_1","convertedClientId":"client_1","convertedProjectId":"proj_1"}
+
+stdout | lib/modules/crm/convert.test.ts > convertQualifiedLead > converts QUALIFIED lead to WON with client + project
+{"ts":"2026-12-16T23:23:25.729Z","severity":"info","module":"crm.activity","correlationId":"corr-so-001","operation":"lead.converted","leadId":"lead_1","actor":"admin"}
+
+stdout | lib/modules/crm/convert.test.ts > convertQualifiedLead > converts QUALIFIED lead to WON with client + project
+{"ts":"2026-12-16T23:23:25.729Z","severity":"info","module":"crm.convert","correlationId":"corr-so-001","operation":"convert.success","leadId":"lead_1","convertedClientId":"client_1","convertedProjectId":"proj_1"}
+
+ ✓ lib/modules/projects/service.test.ts (2 tests) 5ms
+ ✓ lib/modules/crm/convert.test.ts (4 tests) 6ms
+stdout | lib/modules/crm/service.test.ts > CrmService.createLead > creates a StudioLead for staff
+{"ts":"2026-12-16T23:23:25.778Z","severity":"info","module":"crm","correlationId":"00000000-0000-4000-8000-000000000099","operation":"createLead","leadId":"lead_1","entityType":"StudioLead"}
+
+stdout | lib/modules/crm/service.test.ts > CrmService.createLead > returns existing lead for duplicate idempotency key
+{"ts":"2026-12-16T23:23:25.786Z","severity":"info","module":"crm","operation":"createLead.idempotentHit","leadId":"lead_existing"}
+
+stdout | lib/modules/crm/service.test.ts > createLeadFromPublicInquiry > persists StudioLead and records activity
+{"ts":"2026-12-16T23:23:25.788Z","severity":"info","module":"crm","correlationId":"corr-so-001","operation":"createLead","leadId":"lead_pub","entityType":"StudioLead"}
+
+stdout | lib/modules/crm/service.test.ts > createLeadFromPublicInquiry > persists StudioLead and records activity
+{"ts":"2026-12-16T23:23:25.788Z","severity":"info","module":"crm.activity","correlationId":"corr-so-001","operation":"lead.created","leadId":"lead_pub","actor":"public_inquiry"}
+
+stdout | lib/modules/crm/service.test.ts > updateLeadStatus > allows NEW → REVIEWED and records activity
+{"ts":"2026-12-16T23:23:25.789Z","severity":"info","module":"crm.activity","operation":"lead.status_changed","leadId":"lead_1","actor":"administrator"}
+
+ ✓ lib/modules/crm/service.test.ts (9 tests) 43ms
+ ✓ lib/truth/truth.test.ts (7 tests) 3ms
+ ✓ lib/shared/authz/roles.test.ts (4 tests) 3ms
+ ✓ lib/shared/logging/logger.test.ts (2 tests) 3ms
+ ✓ lib/shared/lifecycle/statuses.test.ts (6 tests) 2ms
+ ✓ lib/shared/config/server-config.test.ts (2 tests) 2ms
+
+ Test Files  11 passed (11)
+      Tests  47 passed (47)
+   Start at  18:23:23
+   Duration  2.34s (transform 1.02s, setup 0ms, collect 2.08s, tests 103ms, environment 1ms, prepare 2.93s)
+

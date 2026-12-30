@@ -1,18 +1,19 @@
 import { NextResponse } from "next/server";
-import { hasAdminAccess } from "@/lib/admin-auth";
-import { listObjects } from "@/lib/storage-r2";
+import { authorizeAdminRequest } from "@/lib/admin-auth";
+import { listPublicR2Objects } from "@/lib/storage-r2-public";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 /** Verifies R2 connectivity. Call before Browse R2 to surface config errors early. */
-export async function GET() {
+export async function GET(req: Request) {
   try {
-    const isAdmin = await hasAdminAccess();
+    const isAdmin = await authorizeAdminRequest(req);
     if (!isAdmin) {
       return NextResponse.json({ ok: false, error: "Unauthorized." }, { status: 401 });
     }
 
-    const keys = await listObjects({
+    const keys = await listPublicR2Objects({
       prefix: "portfolio/",
       maxKeys: 1,
     });

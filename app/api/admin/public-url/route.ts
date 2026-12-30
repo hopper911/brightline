@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { hasAdminAccess } from "@/lib/admin-auth";
+import { authorizeAdminRequest } from "@/lib/admin-auth";
 import { getPublicUrl } from "@/lib/storage";
 
 export const runtime = "nodejs";
@@ -8,7 +8,7 @@ const ROUTE_NAME = "api/admin/public-url";
 
 export async function POST(req: Request) {
   try {
-    const isAdmin = await hasAdminAccess();
+    const isAdmin = await authorizeAdminRequest(req);
     if (!isAdmin) {
       return NextResponse.json({ ok: false, error: "Unauthorized." }, { status: 401 });
     }

@@ -27,7 +27,7 @@ export default function CredibilityBar({
             {stat.label}
           </p>
           {showDescription && (
-            <p className={`mt-1 text-xs ${isDark ? "text-white/40" : "text-black/40"}`}>
+            <p className={`mt-1 text-xs ${isDark ? "text-white/60" : "text-black/50"}`}>
               {stat.description}
             </p>
           )}

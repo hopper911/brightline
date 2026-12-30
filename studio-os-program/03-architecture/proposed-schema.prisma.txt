@@ -1,0 +1,119 @@
+// PROPOSED SCHEMA SPECIFICATION — DOCUMENTATION ONLY
+// Do NOT copy into brightline/prisma/schema.prisma without Day 3+ human approval.
+// Goal: additive models + clarifying comments for Studio OS MVP. Prefer existing Studio* models.
+// Generated: Day 2 FDE-SO-001
+
+// --- Existing models to PRESERVE (reference names only; full fields remain in live schema) ---
+// StudioLead, StudioClient, StudioProject, StudioTask, StudioScheduleEvent,
+// StudioMedia, StudioGallery, StudioGalleryMedia, StudioInvoice, StudioInvoiceLineItem,
+// StudioPayment, StudioNotification, AutomationRun, AutomationRule,
+// AiGeneration, AiInvocation, DeliveryPackage*, PlatformUser, PlatformMembership,
+// PlatformAuditEvent, Document*, Form*, Accountant*
+
+// --- ADDITIVE proposals (new) ---
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+  DEAD
+}
+
+model DomainOutbox {
+  id            String       @id @default(cuid())
+  eventType     String
+  schemaVersion Int          @default(1)
+  aggregateType String
+  aggregateId   String
+  correlationId String
+  payload       Json
+  status        OutboxStatus @default(PENDING)
+  attempts      Int          @default(0)
+  nextAttemptAt DateTime?
+  lastError     String?
+  createdAt     DateTime     @default(now())
+  processedAt   DateTime?
+
+  @@index([status, nextAttemptAt])
+  @@index([aggregateType, aggregateId])
+  @@index([correlationId])
+}
+
+enum MediaDerivativeKind {
+  THUMB
+  WEB_FULL
+  ARCHIVE
+  PRINT
+  SOCIAL
+}
+
+model StudioMediaDerivative {
+  id        String              @id @default(cuid())
+  mediaId   String
+  kind      MediaDerivativeKind
+  r2Key     String
+  width     Int?
+  height    Int?
+  bytes     Int?
+  createdAt DateTime            @default(now())
+
+  // media StudioMedia @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@unique([mediaId, kind])
+  @@index([r2Key])
+}
+
+enum ApprovalKind {
+  GALLERY_SELECTION
+  PACKAGE_FEEDBACK
+  DOCUMENT_SIGNATURE
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CHANGES_REQUESTED
+}
+
+model StudioApproval {
+  id          String         @id @default(cuid())
+  kind        ApprovalKind
+  status      ApprovalStatus @default(PENDING)
+  projectId   String?
+  galleryId   String?
+  packageId   String?
+  actorType   String
+  actorId     String?
+  payload     Json?
+  createdAt   DateTime       @default(now())
+  decidedAt   DateTime?
+
+  @@index([projectId, status])
+  @@index([galleryId])
+}
+
+// Optional: link StudioLead.email uniqueness soft constraint via partial index in SQL migration
+// CREATE INDEX CONCURRENTLY ... — only in gated prod-migrate workflow
+
+// --- Mapping notes ---
+// User        -> PlatformUser
+// Role        -> PlatformMembership.role (+ AccountantPermission)
+// Lead        -> StudioLead
+// Client      -> StudioClient
+// Proposal    -> GeneratedDocument
+// Project     -> StudioProject
+// Task        -> StudioTask
+// Schedule    -> StudioScheduleEvent
+// Gallery     -> StudioGallery
+// Asset       -> StudioMedia
+// AssetVersion-> StudioMediaDerivative (new)
+// Approval    -> StudioApproval (new) unifying selections/feedback
+// Invoice     -> StudioInvoice
+// Payment     -> StudioPayment
+// Notification-> StudioNotification
+// BusinessEvent -> DomainOutbox
+// AutomationRun -> AutomationRun
+// AIExecution -> AiInvocation
+// AuditLog    -> PlatformAuditEvent (+ existing specialized logs)

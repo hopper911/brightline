@@ -1,0 +1,30 @@
+npm warn config ignoring workspace config at /Users/kiril/Desktop/brightline/brightline/.npmrc
+
+ RUN  v3.2.7 /Users/kiril/Desktop/brightline/brightline
+
+ ✓ lib/shared/authz/roles.test.ts (4 tests) 2ms
+ ✓ lib/shared/lifecycle/statuses.test.ts (6 tests) 2ms
+ ✓ lib/contact/schema.test.ts (5 tests) 5ms
+ ✓ lib/shared/contracts/crm.test.ts (3 tests) 7ms
+stdout | lib/modules/crm/service.test.ts > CrmService.createLead > creates a StudioLead for staff
+{"ts":"2026-12-16T22:38:31.151Z","severity":"info","module":"crm","correlationId":"00000000-0000-4000-8000-000000000099","operation":"createLead","leadId":"lead_1","entityType":"StudioLead"}
+
+stdout | lib/modules/crm/service.test.ts > CrmService.createLead > returns existing lead for duplicate idempotency key
+{"ts":"2026-12-16T22:38:31.158Z","severity":"info","module":"crm","operation":"createLead.idempotentHit","leadId":"lead_existing"}
+
+stdout | lib/modules/crm/service.test.ts > createLeadFromPublicInquiry > persists StudioLead and records activity
+{"ts":"2026-12-16T22:38:31.163Z","severity":"info","module":"crm","correlationId":"corr-so-001","operation":"createLead","leadId":"lead_pub","entityType":"StudioLead"}
+
+stdout | lib/modules/crm/service.test.ts > createLeadFromPublicInquiry > persists StudioLead and records activity
+{"ts":"2026-12-16T22:38:31.163Z","severity":"info","module":"crm.activity","correlationId":"corr-so-001","operation":"lead.created","leadId":"lead_pub","actor":"public_inquiry"}
+
+stdout | lib/modules/crm/service.test.ts > updateLeadStatus > allows NEW → REVIEWED and records activity
+{"ts":"2026-12-16T22:38:31.166Z","severity":"info","module":"crm.activity","operation":"lead.status_changed","leadId":"lead_1","actor":"administrator"}
+
+ ✓ lib/modules/crm/service.test.ts (8 tests) 25ms
+
+ Test Files  5 passed (5)
+      Tests  26 passed (26)
+   Start at  17:38:30
+   Duration  850ms (transform 306ms, setup 0ms, collect 580ms, tests 41ms, environment 6ms, prepare 626ms)
+

@@ -8,7 +8,7 @@ import {
 
 describe("BRAND", () => {
   it("has required config", () => {
-    expect(BRAND.name).toBe("Bright Line Photography");
+    expect(BRAND.name).toBe("BRIGHTLINE Photography");
     expect(BRAND.url).toContain("brightlinephotography");
     expect(BRAND.contact.email).toBeDefined();
   });

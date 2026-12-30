@@ -1,0 +1,76 @@
+{
+  "name": "Studio OS — Client Approval Notification (INACTIVE TEMPLATE)",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "studio-os/client-approval",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [260, 300]
+    },
+    {
+      "parameters": {
+        "functionCode": "const headers = $request.headers || {};\nif (!headers['x-studio-os-signature'] || !headers['x-studio-os-timestamp'] || !headers['x-studio-os-event-id']) {\n  throw new Error('missing_signature_headers');\n}\nconst body = $json;\nif (body.eventType !== 'gallery.approved') throw new Error('unsupported_event');\nreturn [{ json: { eventId: body.eventId, galleryId: body.data?.galleryId, projectId: body.data?.projectId, autoDelivery: false } }];"
+      },
+      "id": "validate",
+      "name": "Validate",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [520, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [{ "value1": "={{$json.autoDelivery}}", "value2": false }]
+        }
+      },
+      "id": "guard",
+      "name": "No Auto Delivery",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [780, 300]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            { "name": "action", "value": "mock_operator_delivery_review" },
+            { "name": "mode", "value": "disabled_external" }
+          ]
+        }
+      },
+      "id": "mock",
+      "name": "Mock Operator Notify",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [1040, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, workflow: 'client-approval', mode: 'mock', autoDelivery: false, eventId: $json.eventId } }}",
+        "options": {}
+      },
+      "id": "respond",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1300, 220]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validate", "type": "main", "index": 0 }]] },
+    "Validate": { "main": [[{ "node": "No Auto Delivery", "type": "main", "index": 0 }]] },
+    "No Auto Delivery": { "main": [[{ "node": "Mock Operator Notify", "type": "main", "index": 0 }]] },
+    "Mock Operator Notify": { "main": [[{ "node": "Respond", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": { "studioOs": { "template": true, "inactive": true, "note": "Never auto-publishes deliverables." } }
+}

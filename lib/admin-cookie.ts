@@ -1,47 +1,77 @@
-import { getAdminSigningKey } from "@/lib/admin-config";
+/**
+ * Admin session cookie parsing — no `next/headers` so this is safe to import from
+ * `proxy.ts` (Next.js proxy) without bundling server-only APIs.
+ */
+import { verifyAdminSessionToken } from "@/lib/admin-session";
 
-const COOKIE_VERSION = "v1";
+export const ADMIN_ACCESS_COOKIE = "admin_access";
 
-function getSigningKey() {
-  const key = getAdminSigningKey();
-  if (!key) return null;
-  return key;
+/**
+ * `Secure` cookies are not stored over HTTP. Deployments on Vercel are always HTTPS;
+ * a local `next start` smoke test is often HTTP — use x-forwarded-proto / URL when present.
+ */
+export function adminCookieSecure(req: Request): boolean {
+  if (process.env.VERCEL === "1") return true;
+  if (process.env.NODE_ENV !== "production") return false;
+  const forwarded = req.headers.get("x-forwarded-proto");
+  if (forwarded) return forwarded.split(",")[0]?.trim() === "https";
+  try {
+    return new URL(req.url).protocol === "https:";
+  } catch {
+    return false;
+  }
 }
 
-async function signValue(value: string, key: string) {
-  const subtle = crypto.subtle;
-  const cryptoKey = await subtle.importKey(
-    "raw",
-    new TextEncoder().encode(key),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-  const sig = await subtle.sign("HMAC", cryptoKey, new TextEncoder().encode(value));
-  const bytes = new Uint8Array(sig);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+function normalizeCookieValue(raw: string): string {
+  let v = raw.trim();
+  if (v.length >= 2) {
+    const q = v[0];
+    if ((q === '"' || q === "'") && v.endsWith(q)) {
+      v = v.slice(1, -1);
+    }
+  }
+  try {
+    return decodeURIComponent(v);
+  } catch {
+    return v;
+  }
 }
 
-export async function createAdminCookieValue() {
-  const key = getSigningKey();
-  if (!key) return null;
-  const payload = `${COOKIE_VERSION}.admin`;
-  const signature = await signValue(payload, key);
-  return `${payload}.${signature}`;
+export function adminCookieIndicatesAccess(value: string | undefined | null): boolean {
+  if (value == null) return false;
+  return verifyAdminSessionToken(normalizeCookieValue(value));
 }
 
-export async function verifyAdminCookieValue(cookieValue?: string | null) {
-  if (!cookieValue) return false;
-  const key = getSigningKey();
-  if (!key) return false;
+/** Raw cookie value from Cookie header or `cookies().get()` (may be quoted / encoded). */
+export function adminAccessCookieValueMatches(raw: string): boolean {
+  return verifyAdminSessionToken(normalizeCookieValue(raw));
+}
 
-  const parts = cookieValue.split(".");
-  if (parts.length !== 3) return false;
+/** Normalized `admin_access` values from a Cookie header (a browser may send more than one). */
+export function adminAccessCookieValues(cookieHeader: string | null): string[] {
+  if (!cookieHeader) return [];
+  const values: string[] = [];
+  for (const p of cookieHeader.split(";").map((part) => part.trim())) {
+    const eq = p.indexOf("=");
+    if (eq === -1) continue;
+    if (p.slice(0, eq).trim() === ADMIN_ACCESS_COOKIE) values.push(normalizeCookieValue(p.slice(eq + 1)));
+  }
+  return values;
+}
 
-  const [version, marker, providedSig] = parts;
-  if (version !== COOKIE_VERSION || marker !== "admin") return false;
+export function normalizeAdminCookieValue(raw: string): string {
+  return normalizeCookieValue(raw);
+}
 
-  const payload = `${version}.${marker}`;
-  const expectedSig = await signValue(payload, key);
-  return expectedSig === providedSig;
+export function parseAdminAccessCookieHeader(cookieHeader: string | null): boolean {
+  if (!cookieHeader) return false;
+  const parts = cookieHeader.split(";").map((p) => p.trim());
+  for (const p of parts) {
+    const eq = p.indexOf("=");
+    if (eq === -1) continue;
+    const name = p.slice(0, eq).trim();
+    const value = normalizeCookieValue(p.slice(eq + 1));
+    if (name === ADMIN_ACCESS_COOKIE && verifyAdminSessionToken(value)) return true;
+  }
+  return false;
 }
